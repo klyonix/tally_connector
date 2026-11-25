@@ -21,6 +21,8 @@ const routes = [
     meta: { title: 'Sync History' } },
   { path: '/validation', name: 'Validation', component: () => import('@/pages/Validation.vue'),
     meta: { title: 'Validation & Errors' } },
+  { path: '/reconcile', name: 'Reconcile', component: () => import('@/pages/Reconcile.vue'),
+    meta: { title: 'Reconcile with Tally' } },
   { path: '/mapping', name: 'Mapping', component: () => import('@/pages/Mapping.vue'),
     meta: { title: 'Mapping' } },
   { path: '/settings', name: 'Settings', component: () => import('@/pages/Settings.vue'),
@@ -28,7 +30,7 @@ const routes = [
   { path: '/data/:area', name: 'Area', component: () => import('@/pages/AreaDetail.vue'),
     meta: { title: 'Data' } },
   // Anything else goes to the Overview rather than to a blank screen. There is
-  // no useful "not found" in an application of ten pages.
+  // no useful "not found" in an application of eleven pages.
   { path: '/:pathMatch(.*)*', redirect: { name: 'Overview' } },
 ]
 

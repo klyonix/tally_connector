@@ -1212,6 +1212,56 @@ def verify_in_tally(from_date: str | None = None, to_date: str | None = None, co
 
 
 @frappe.whitelist(methods=["GET", "POST"])
+def reconcile_balances(from_date: str | None = None, to_date: str | None = None, company: str | None = None):
+	"""Each ledger's movement in Tally against what ERPNext says it should be.
+
+	`verify_in_tally` answers which documents are missing. This answers
+	whether the ones that arrived say the right thing: for every ledger the
+	export touches, the movement over the period in Tally is held against the
+	movement the export's vouchers carry, and the ledgers that differ are
+	listed with the difference. Read-only on both sides.
+
+	With no From date the period starts with the books, and Tally's opening
+	balance is the starting point; otherwise it is Tally's closing balance on
+	the day before.
+	"""
+	_require(EXPORT_ROLES)
+	from frappe.utils import add_days, getdate
+
+	from tally_connector.tally.reconcile import compare, movements
+
+	company = _resolve_company(company)
+	settings = frappe.get_single("Tally Settings")
+	export = extract(company, from_date, to_date)
+	conn = TallyConnector()
+
+	unanswered = {
+		"success": False,
+		"company": company,
+		"error": "Tally did not answer with its ledger balances, so nothing is compared on a guess.",
+	}
+	after = conn.ledger_balances(getdate(to_date or today()))
+	if after is None:
+		return unanswered
+	before = None
+	if from_date:
+		before = conn.ledger_balances(add_days(getdate(from_date), -1))
+		if before is None:
+			return unanswered
+
+	result = compare(movements(export.vouchers), before, after, since_books_began=not from_date)
+	return {
+		"success": True,
+		"company": company,
+		"tally_company": (settings.company_name_in_tally or "").strip(),
+		"from_date": from_date,
+		"to_date": to_date,
+		"vouchers": len(export.vouchers),
+		**result.to_dict(),
+	}
+
+
+@frappe.whitelist(methods=["GET", "POST"])
 def stale_in_tally(company: str | None = None):
 	"""Vouchers Tally holds that ERPNext has cancelled or amended.
 
