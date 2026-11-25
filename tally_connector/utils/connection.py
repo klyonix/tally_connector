@@ -445,6 +445,35 @@ class TallyConnector:
 			)
 		return out
 
+	def ledger_balances(self, as_of):
+		"""{ledger name: {"opening", "closing"}} as at `as_of`, or None.
+
+		Read-only. The closing balance is Tally's as at the date in
+		SVTODATE, which is how its own reports ask for one; the opening is the
+		ledger's balance when the books began. None means Tally did not
+		answer or answered with something that is not a list of ledgers, and
+		is never read as a company with no balances.
+		"""
+		from tally_connector.tally.reconcile import parse_balances
+
+		stamp = str(as_of).replace("-", "")
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KXLedgerBalances</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVTODATE TYPE="Date">{stamp}</SVTODATE>
+<SVCURRENTCOMPANY>{self.company or ""}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE><COLLECTION NAME="KXLedgerBalances" ISMODIFY="No">
+<TYPE>Ledger</TYPE>
+<FETCH>Name,OpeningBalance,ClosingBalance</FETCH>
+</COLLECTION></TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok:
+			return None
+		return parse_balances(body)
+
 	def voucher_types(self):
 		"""Names of the voucher types the target company has."""
 		details = self.voucher_type_details()

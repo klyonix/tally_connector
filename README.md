@@ -22,6 +22,7 @@ reports only that line.
 - [Set it up](#set-it-up)
 - [Export to Tally](#export-to-tally)
 - [Check it before Tally does](#check-it-before-tally-does)
+- [Check it after Tally has it](#check-it-after-tally-has-it)
 - [Long exports run in the background](#long-exports-run-in-the-background)
 - [Import from Tally](#import-from-tally)
 - [Sync history](#sync-history)
@@ -189,6 +190,27 @@ skipped rather than guessed when Tally is not switched on.
 A full export also validates itself. If the file it just wrote would be refused,
 the job finishes as **Partial** with the reason on it - rather than reporting
 success and letting you discover it in Tally's event log an hour later.
+
+---
+
+## Check it after Tally has it
+
+**Reconcile with Tally** reads what Tally holds for the period and holds it
+against what ERPNext sends. It writes nothing on either side, and Tally has to
+be open with the company loaded.
+
+| Section | Answers |
+|---|---|
+| **Ledger balances** | For every ledger the export touches, did it move in Tally by what the vouchers say? A difference is a voucher missing, posted to another ledger, rounded differently, or keyed in Tally by hand. |
+| **Missing from Tally** | Which documents in the period have no voucher of their number in Tally's Day Book. |
+| **Withdrawn, still in Tally** | Which documents ERPNext has cancelled or amended since Tally received them, for a person to settle in Tally. |
+
+Ledgers are compared by **movement**, not balance: the closing balance at the
+end of the period less the closing balance the day before it begins, or less
+the opening balance when there is no From date. A ledger's opening position
+depends on everything before the export began; its movement over the period
+depends only on the vouchers in it, which are the vouchers this connector
+sends. Anything under a paisa is not a difference; a paisa is.
 
 ---
 

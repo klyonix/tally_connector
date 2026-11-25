@@ -126,6 +126,7 @@ import LucideLandmark from '~icons/lucide/landmark'
 import LucideLayoutDashboard from '~icons/lucide/layout-dashboard'
 import LucideReceipt from '~icons/lucide/receipt'
 import LucideRuler from '~icons/lucide/ruler'
+import LucideScale from '~icons/lucide/scale'
 import LucideSettings from '~icons/lucide/settings'
 import LucideShieldAlert from '~icons/lucide/shield-alert'
 import LucideShoppingCart from '~icons/lucide/shopping-cart'
@@ -232,6 +233,7 @@ const sections = computed(() => [
 			item('Import from Tally', LucideDownload, { name: 'Import' }),
 			item('Sync History', LucideHistory, { name: 'History' }),
 			item('Validation & Errors', LucideShieldAlert, { name: 'Validation' }),
+			item('Reconcile with Tally', LucideScale, { name: 'Reconcile' }),
 			item('Mapping', LucideArrowLeftRight, { name: 'Mapping' }),
 			item('Settings', LucideSettings, { name: 'Settings' }),
 		],
