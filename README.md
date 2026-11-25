@@ -137,7 +137,9 @@ a refused import.
 
 **Push to Tally** does the same thing over the network, masters first, and stops
 if the masters fail rather than sending vouchers into a company that has no
-ledgers for them.
+ledgers for them. It sends a batch at a time (250 masters, 200 vouchers) and
+records every voucher Tally takes, so a second push sends only what is new or
+changed.
 
 A push that could not connect, or that Tally was too busy to serve, is tried
 again a few times, because nothing of it can be in Tally. A push Tally received
