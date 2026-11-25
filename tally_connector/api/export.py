@@ -497,15 +497,9 @@ def _attach_package(log_name, tag, masters_path, vouchers_path, company, from_da
 	from tally_connector.tally import package
 
 	try:
-		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
-		with open(masters_path, "rb") as fh:
-			masters = fh.read()
-		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
-		with open(vouchers_path, "rb") as fh:
-			vouchers = fh.read()
 		content, _manifest = package.build(
-			masters,
-			vouchers,
+			masters_path,
+			vouchers_path,
 			{
 				"app_version": __version__,
 				"erpnext_company": company,
@@ -662,12 +656,9 @@ def run_full_export(log_name, from_date, to_date, company, push=False, export_fo
 					# is said rather than implied.
 					verdict = validate(_model_for(from_date, to_date, company))
 				else:
-					verdict = validate(
-						read_export(
-							_read_text(masters_path),
-							_read_text(vouchers_path),
-						)
-					)
+					# Read back from the files a message at a time, not
+					# whole: a year of vouchers as one tree is a gigabyte.
+					verdict = validate(read_export(masters_path, vouchers_path))
 				blocking = [
 					{"check": f.check, "subject": f.subject, "detail": f.detail} for f in verdict.blocking
 				]
@@ -1113,14 +1104,14 @@ def preflight(
 		masters_path = os.path.join(tmp, "m.xml")
 		vouchers_path = os.path.join(tmp, "v.xml")
 		counts = write_full_export(from_date, to_date, company, masters_path, vouchers_path)
-		masters_xml = _read_text(masters_path)
-		vouchers_xml = _read_text(vouchers_path)
+		report = validate(read_export(masters_path, vouchers_path), target_company(ask_tally))
+		# The reader coerces a value it cannot parse so the rest of the file
+		# can still be checked; by then the evidence is gone, so it is
+		# collected here, from the text, one file at a time.
+		malformed = malformed_amounts(_read_text(masters_path))
+		malformed += malformed_amounts(_read_text(vouchers_path))
 
-	report = validate(read_export(masters_xml, vouchers_xml), target_company(ask_tally))
-
-	# The reader coerces a value it cannot parse so the rest of the file can
-	# still be checked; by then the evidence is gone, so it is collected here.
-	for raw in malformed_amounts(masters_xml) + malformed_amounts(vouchers_xml):
+	for raw in malformed:
 		report.add(
 			"aborts",
 			"amount",
