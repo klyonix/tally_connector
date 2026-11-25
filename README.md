@@ -191,6 +191,13 @@ bill reference is one problem to fix, not 465 rows to read:
 
 Where the subject is an ERPNext document, it is a link straight to the record.
 
+**GSTINs are checked too**, because Tally takes a party's GSTIN as given: a
+mistyped character, a PAN in the GSTIN field, lower case, or a number registered
+in a state other than the address's all import cleanly and surface later as an
+invoice the buyer cannot claim. Each is a *Books wrong* finding on the ledger or
+voucher that carries it. The check digit and state codes are the GST network's
+own; whether the number is registered is a question only the GST portal answers.
+
 **Ask Tally** is separate and optional: it asks the destination company what
 voucher types it has and when its books begin. The two checks that need it are
 skipped rather than guessed when Tally is not switched on.
