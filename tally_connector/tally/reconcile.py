@@ -35,6 +35,7 @@ from decimal import Decimal, InvalidOperation
 
 from lxml import etree
 
+from tally_connector.tally.amounts import base_amount
 from tally_connector.tally.extract_rules import tally_key
 
 ZERO = Decimal("0.00")
@@ -56,30 +57,15 @@ def movements(vouchers) -> dict[str, Decimal]:
 	return {name: value.quantize(TOLERANCE) for name, value in out.items()}
 
 
-_AMOUNT = re.compile(r"^\s*(-?)\s*([0-9][0-9,]*(?:\.[0-9]+)?)\s*(Dr|Cr)?\s*$", re.IGNORECASE)
-
-
 def parse_amount(raw) -> Decimal | None:
 	"""A balance as Tally writes it, in Tally's sign; None when it is not one.
 
-	Tally writes `-41300.00` for a debit, and a figure may carry thousands
-	separators or a trailing Dr or Cr. Blank is nought: a ledger with no
-	balance has nothing to say.
+	Read in the company's own currency, which for a ledger kept in a foreign
+	one is the figure after the `=`: see `amounts.base_amount`. Blank is
+	nought: a ledger with no balance has nothing to say.
 	"""
-	text = (raw or "").strip()
-	if not text:
-		return ZERO
-	match = _AMOUNT.match(text)
-	if not match:
-		return None
-	sign, digits, side = match.groups()
-	try:
-		value = Decimal(digits.replace(",", ""))
-	except InvalidOperation:
-		return None
-	if sign or (side and side.lower() == "dr"):
-		value = -value
-	return value.quantize(TOLERANCE)
+	value = base_amount(raw)
+	return None if value is None else value.quantize(TOLERANCE)
 
 
 def parse_balances(xml: str) -> dict[str, dict] | None:

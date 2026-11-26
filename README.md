@@ -212,6 +212,10 @@ depends on everything before the export began; its movement over the period
 depends only on the vouchers in it, which are the vouchers this connector
 sends. Anything under a paisa is not a difference; a paisa is.
 
+A ledger kept in a foreign currency is compared in the company's currency.
+Tally writes both figures for it, `-$8500.00 @ ₹ 83/$ = -₹ 705500.00`, and the
+one after the `=` is the one ERPNext's books are in.
+
 ---
 
 ## Long exports run in the background
