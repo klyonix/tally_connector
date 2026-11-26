@@ -25,6 +25,7 @@ import datetime
 from dataclasses import dataclass, field, fields
 from decimal import Decimal, InvalidOperation
 
+from tally_connector.tally.amounts import base_amount
 from tally_connector.tally.extract_rules import tally_key
 from tally_connector.tally.stream import iter_elements, open_export
 
@@ -59,14 +60,15 @@ def _yes(el, tag):
 
 
 def _amount(raw) -> Decimal:
-	"""A Tally amount. Negative is a debit, which is Tally's own convention."""
-	raw = (raw or "").strip().replace(",", "")
-	if not raw:
-		return Decimal("0")
-	try:
-		return Decimal(raw)
-	except InvalidOperation:
-		return Decimal("0")
+	"""A Tally amount in the company's currency. Negative is a debit, which is Tally's own convention.
+
+	A ledger kept in a foreign currency writes both figures, `-$8500.00 @ ₹ 83/$
+	= -₹ 705500.00`, and the one after the `=` is the one its books carry. That
+	used to be read as nothing at all, so the opening balance of every foreign
+	currency ledger was lost without a word.
+	"""
+	value = base_amount(raw)
+	return Decimal("0") if value is None else value
 
 
 def _int(raw) -> int:
