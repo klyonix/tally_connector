@@ -94,6 +94,7 @@ CENTRAL = "99"
 
 _BY_KEY = {tally_key(name): code for name, code in STATE_CODES.items()}
 _BY_KEY.update({tally_key(alias): STATE_CODES[name] for alias, name in ALIASES.items()})
+_NAME_OF = {code: name for name, code in STATE_CODES.items()}
 
 
 def check_digit(first_fourteen: str) -> str:
@@ -108,6 +109,26 @@ def check_digit(first_fourteen: str) -> str:
 def state_code(state: str) -> str | None:
 	"""The GSTIN state code for a state as an address names it, or None."""
 	return _BY_KEY.get(tally_key(state or ""))
+
+
+def canonical_state(state: str) -> str | None:
+	"""A state as the GST network names it, from any spelling an address uses; None if it is not one.
+
+	`Tamilnadu`, `TAMIL NADU` and `Tamil-Nadu` are one state to Tally, which
+	matches names that way, and to the GST network.
+	"""
+	code = state_code(state)
+	return _NAME_OF.get(code) if code else None
+
+
+def state_of(gstin: str) -> str | None:
+	"""The state a GSTIN is registered in, from its first two digits; None when they name none."""
+	return _NAME_OF.get((gstin or "").strip()[:2])
+
+
+def well_formed(gstin: str) -> bool:
+	"""A GSTIN the GST network would accept as one, whatever state it is in."""
+	return not problems(gstin)
 
 
 def problems(gstin: str, state: str = "") -> list[str]:

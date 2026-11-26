@@ -22,9 +22,10 @@ would put entries in ERPNext that the company's own trial balance does not have.
 from __future__ import annotations
 
 import datetime
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from decimal import Decimal, InvalidOperation
 
+from tally_connector.tally.extract_rules import tally_key
 from tally_connector.tally.stream import iter_elements, open_export
 
 ASSET, LIABILITY, EQUITY, INCOME, EXPENSE = ("Asset", "Liability", "Equity", "Income", "Expense")
@@ -32,6 +33,20 @@ ASSET, LIABILITY, EQUITY, INCOME, EXPENSE = ("Asset", "Liability", "Equity", "In
 # Tally keeps capital on the liabilities side; ERPNext gives it a root of its
 # own. The only primary group whose nature its own flags do not express.
 EQUITY_GROUPS = frozenset({"capital account"})
+
+# What Tally writes as the parent of a primary group. It is not a group of its
+# own, and reading it as one put every primary group under a parent "not in
+# the file".
+TOP = tally_key("Primary")
+
+# The inventory lists a voucher can carry its stock lines in. Invoices write
+# the first; a stock journal writes the last two, one for each side.
+INVENTORY_LISTS = (
+	"ALLINVENTORYENTRIES.LIST",
+	"INVENTORYENTRIES.LIST",
+	"INVENTORYENTRIESIN.LIST",
+	"INVENTORYENTRIESOUT.LIST",
+)
 
 
 def _text(el, tag, default=""):
@@ -68,10 +83,18 @@ class TallyGroup:
 	parent: str = ""
 	revenue: bool = False
 	deemed_positive: bool = False
+	# The name Tally gave the group, kept when somebody renames it: `Duties &
+	# Taxes` renamed `GST Dues` still says `Duties & Taxes` here.
+	reserved: str = ""
+
+	@property
+	def identity(self) -> str:
+		"""What the group is, which survives a rename; its name when Tally does not say."""
+		return self.reserved or self.name
 
 	@property
 	def nature(self) -> str:
-		if self.name.strip().lower() in EQUITY_GROUPS:
+		if self.identity.strip().lower() in EQUITY_GROUPS:
 			return EQUITY
 		if self.revenue:
 			return EXPENSE if self.deemed_positive else INCOME
@@ -153,6 +176,51 @@ class TallyVoucher:
 		return self.total() == 0
 
 
+def _latest(el, tag):
+	"""The newest entry of one of Tally's dated lists, or None.
+
+	Tally keeps a party's GST registration and mailing details as a list of
+	dated revisions and writes them oldest first, so the last is the one in
+	force. Reading the first is reading the address the party moved from.
+	"""
+	found = el.findall(tag)
+	return found[-1] if found else None
+
+
+def _address_lines(el, mailing):
+	"""A party's address, one line each.
+
+	TallyPrime writes it inside the mailing details and older releases on the
+	ledger itself. Reading every `ADDRESS` under the ledger ran the addresses
+	of every revision and every extra address together.
+	"""
+	for holder in (mailing, el):
+		if holder is None:
+			continue
+		lines = [
+			a.text.strip()
+			for listed in holder.findall("ADDRESS.LIST")
+			for a in listed.findall("ADDRESS")
+			if (a.text or "").strip()
+		]
+		if lines:
+			return lines
+	return [a.text.strip() for a in el.iter("ADDRESS") if (a.text or "").strip()]
+
+
+def _merge(kept, more):
+	"""One record from two copies of a master, preferring what is filled in.
+
+	Tally writes a master again wherever another one refers to it, and a later
+	copy can be thinner than the first. Letting the last copy win lost the
+	GSTIN or the address the first one carried.
+	"""
+	for f in fields(kept):
+		if not getattr(kept, f.name) and getattr(more, f.name):
+			setattr(kept, f.name, getattr(more, f.name))
+	return kept
+
+
 def read_groups_and_ledgers(source):
 	"""Every group and ledger in a masters export, in the order Tally wrote."""
 	groups: dict[str, TallyGroup] = {}
@@ -162,19 +230,24 @@ def read_groups_and_ledgers(source):
 		name = (el.get("NAME") or _text(el, "NAME")).strip()
 		if not name:
 			continue
+		parent = _text(el, "PARENT")
+		if tally_key(parent) == TOP:
+			parent = ""
 		if el.tag == "GROUP":
-			groups[name] = TallyGroup(
+			group = TallyGroup(
 				name=name,
-				parent=_text(el, "PARENT"),
+				parent=parent,
 				revenue=_yes(el, "ISREVENUE"),
 				deemed_positive=_yes(el, "ISDEEMEDPOSITIVE"),
+				reserved=(el.get("RESERVEDNAME") or "").strip(),
 			)
+			groups[name] = _merge(groups[name], group) if name in groups else group
 			continue
-		gst = el.find("LEDGSTREGDETAILS.LIST")
-		mailing = el.find("LEDMAILINGDETAILS.LIST")
-		ledgers[name] = TallyLedger(
+		gst = _latest(el, "LEDGSTREGDETAILS.LIST")
+		mailing = _latest(el, "LEDMAILINGDETAILS.LIST")
+		ledger = TallyLedger(
 			name=name,
-			parent=_text(el, "PARENT"),
+			parent=parent,
 			opening=_amount(el.findtext("OPENINGBALANCE")),
 			bill_wise=_yes(el, "ISBILLWISEON"),
 			gstin=(_text(gst, "GSTIN") if gst is not None else "") or _text(el, "PARTYGSTIN"),
@@ -182,20 +255,37 @@ def read_groups_and_ledgers(source):
 			or _text(el, "GSTREGISTRATIONTYPE"),
 			state=(_text(mailing, "STATE") if mailing is not None else "")
 			or (_text(gst, "PLACEOFSUPPLY") if gst is not None else "")
+			or _text(el, "LEDSTATENAME")
 			or _text(el, "PRIORSTATENAME"),
 			country=(_text(mailing, "COUNTRY") if mailing is not None else "")
 			or _text(el, "COUNTRYOFRESIDENCE"),
-			pincode=_text(mailing, "PINCODE") if mailing is not None else "",
-			address=[a.text.strip() for a in el.iter("ADDRESS") if (a.text or "").strip()],
+			pincode=(_text(mailing, "PINCODE") if mailing is not None else "") or _text(el, "PINCODE"),
+			address=_address_lines(el, mailing),
 			mailing_name=(_text(mailing, "MAILINGNAME") if mailing is not None else "")
 			or _text(el, "MAILINGNAME"),
 			pan=_text(el, "INCOMETAXNUMBER"),
 			email=_text(el, "EMAIL"),
-			phone=_text(el, "LEDGERPHONE") or _text(el, "LEDGERMOBILE"),
+			phone=_text(el, "LEDGERMOBILE") or _text(el, "LEDGERPHONE"),
 			tax_type=_text(el, "TAXTYPE"),
 			duty_head=_text(el, "GSTDUTYHEAD"),
 		)
+		ledgers[name] = _merge(ledgers[name], ledger) if name in ledgers else ledger
 	return groups, ledgers, stream.removed
+
+
+def source_company(source) -> str:
+	"""The Tally company an export was taken from, as Tally names it; blank when it does not say.
+
+	A masters export names it in its company block, a day book in the request
+	it answers. Shown before an import so a file from the wrong company is
+	seen for what it is before anything is written.
+	"""
+	stream = open_export(source)
+	for el in iter_elements(stream, ("REMOTECMPNAME", "SVCURRENTCOMPANY")):
+		name = (el.text or "").strip()
+		if name:
+			return name
+	return ""
 
 
 def _postings(voucher):
@@ -203,9 +293,12 @@ def _postings(voucher):
 
 	An invoice writes `LEDGERENTRIES.LIST` and an accounting voucher
 	`ALLLEDGERENTRIES.LIST`; a stock line's own allocation is a posting too.
+	On an item invoice the sales or purchase ledger is posted **only** there,
+	inside the stock line, and reading the two lists alone left every such
+	invoice out of balance by its whole value.
 	"""
 	out = []
-	for el in voucher.iter("LEDGERENTRIES.LIST", "ALLLEDGERENTRIES.LIST"):
+	for el in voucher.iter("LEDGERENTRIES.LIST", "ALLLEDGERENTRIES.LIST", "ACCOUNTINGALLOCATIONS.LIST"):
 		ledger = _text(el, "LEDGERNAME")
 		if not ledger:
 			continue
@@ -251,7 +344,7 @@ def _split_rate(raw):
 
 def _items(voucher):
 	out = []
-	for el in voucher.iter("ALLINVENTORYENTRIES.LIST"):
+	for el in voucher.iter(*INVENTORY_LISTS):
 		item = _text(el, "STOCKITEMNAME")
 		if not item:
 			continue

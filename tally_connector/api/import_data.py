@@ -6,6 +6,7 @@ import frappe
 from frappe import _
 
 from tally_connector.api.export import ADMIN_ROLES, _require
+from tally_connector.utils.importer import default_group as _default_group
 
 # A Tally XML file can be tens of megabytes and this reads it into memory,
 # rewrites it with four regular expressions and parses the result. The cap is
@@ -38,20 +39,6 @@ def _clean(xml_data):
 
 	xml_data = re.sub(r"&#([xX]?[0-9a-fA-F]+);", clean_entities, xml_data)
 	return re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", xml_data)
-
-
-def _default_group(doctype, settings_doctype, field):
-	"""The group a new record goes in: the one ERPNext's own settings name, or the first that is not a group.
-
-	`All Customer Groups` and `All Supplier Groups` are the roots of their
-	trees, and ERPNext refuses to put a customer or a supplier in a node that
-	has children. Naming them sent every new party in a file to that refusal,
-	which stopped the import at the first one.
-	"""
-	named = frappe.db.get_single_value(settings_doctype, field)
-	if named and not frappe.db.get_value(doctype, named, "is_group"):
-		return named
-	return frappe.db.get_value(doctype, {"is_group": 0}, "name", order_by="lft asc")
 
 
 def _needs(value, what):
@@ -278,8 +265,8 @@ def process_tally_xml(xml_data: str):
 	return _import_xml(xml_data)
 
 
-def _read_file(file_url):
-	"""The bytes behind an uploaded File, as text.
+def _file_bytes(file_url):
+	"""The bytes behind an uploaded File, after the File's own permission check.
 
 	Read through the `File` document rather than by joining a path onto the
 	site directory, and only after the File's own permission check:
@@ -287,15 +274,7 @@ def _read_file(file_url):
 	could be read by naming its URL. A `file_url` that is not a plain string
 	is refused, because a filter passed in its place would match some other
 	file.
-
-	Decoded the way a Tally export is written rather than as UTF-8 with the
-	errors replaced, which turned every UTF-16 export into noise: UTF-16 with
-	or without its byte order mark, a zip holding the export, and Tally's own
-	forbidden characters taken out. A file that declares its own entities is
-	refused here, before any parser sees it.
 	"""
-	from tally_connector.tally.stream import UnsafeExport, open_export
-
 	if not isinstance(file_url, str) or not file_url.strip():
 		frappe.throw(_("Choose a Tally XML file to import."))
 	name = frappe.db.get_value("File", {"file_url": file_url}, "name")
@@ -306,6 +285,21 @@ def _read_file(file_url):
 	content = doc.get_content()
 	if isinstance(content, str):
 		content = content.encode("utf-8")
+	return doc, content
+
+
+def _read_file(file_url):
+	"""The bytes behind an uploaded File, as text.
+
+	Decoded the way a Tally export is written rather than as UTF-8 with the
+	errors replaced, which turned every UTF-16 export into noise: UTF-16 with
+	or without its byte order mark, a zip holding the export, and Tally's own
+	forbidden characters taken out. A file that declares its own entities is
+	refused here, before any parser sees it.
+	"""
+	from tally_connector.tally.stream import UnsafeExport, open_export
+
+	doc, content = _file_bytes(file_url)
 	try:
 		text = open_export(content).read().decode("utf-8")
 	except (UnsafeExport, zipfile.BadZipFile) as e:

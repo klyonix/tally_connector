@@ -24,6 +24,7 @@ reports only that line.
 - [Check it before Tally does](#check-it-before-tally-does)
 - [Long exports run in the background](#long-exports-run-in-the-background)
 - [Import from Tally](#import-from-tally)
+- [Move a company from Tally](#move-a-company-from-tally)
 - [Sync history](#sync-history)
 - [Settings](#settings)
 - [Who can do what](#who-can-do-what)
@@ -256,6 +257,76 @@ or UTF-8, or a zip holding one export. A zip with two exports in it is refused
 rather than guessed between, and the folders a Mac adds to a zip are passed
 over. A file that declares its own entities is refused before it is read: no
 Tally export has one, and it is how a file is built to exhaust a parser.
+
+---
+
+## Move a company from Tally
+
+**Move from Tally** brings a company's books out of Tally into an ERPNext
+company that has nothing in its ledger yet: the chart of accounts, a Customer or
+Supplier for every party, and the balances as on a date, posted as opening
+entries.
+
+Two files from Tally go in. The **masters export** holds the groups, the ledgers
+and their opening balances. The **day book** is optional: with it, the balances
+are carried forward to its last day, which becomes the date they are as on.
+Either can be UTF-16 or UTF-8, or a zip holding it.
+
+1. **Preview** reads both files and the company they are going into, and writes
+   nothing. It says what will be made, where Tally's primary groups land, and
+   everything in the way, each kind of problem once with examples.
+2. **Move the books** checks everything again, refuses if anything still stops
+   it, and runs in the background.
+3. When it finishes, every ledger's balance in ERPNext is held against Tally's,
+   and any that differ are listed.
+
+What it reads the way Tally means it, not the way it is spelt:
+
+- **A group is what it is, whatever it is called.** Sundry Debtors renamed
+  *Customers* is still where the parties are, and Duties & Taxes renamed *GST
+  Dues* is still a tax group. Tally keeps the original name on the group, and
+  that is what is read. A group's place in ERPNext comes from its own nature in
+  Tally, so a group a company invented lands as correctly as one Tally made.
+- **An item invoice balances.** Its sales or purchase ledger is posted inside the
+  stock line, not beside the party and the taxes.
+- **The latest details win.** Tally keeps a party's GST registration and address
+  as dated revisions; the one in force is the one read. A master Tally wrote
+  twice is read once, keeping what either copy filled in.
+- **Cancelled and optional vouchers are left out**, because Tally's own trial
+  balance leaves them out.
+
+What it tidies, saying so in the preview each time:
+
+- A PAN that is not one, such as a TAN in Tally's income tax number field, is
+  left off the party.
+- A GSTIN that fails its check digit is left off, and the party is imported as
+  unregistered. A GSTIN that checks out sets the state on the address, because it
+  is the state the GST network has the party registered in.
+- A state is spelt the way the GST network spells it, and a phone number loses
+  the invisible marks and the leading apostrophe a spreadsheet adds.
+
+What it decides, and why:
+
+- **Only an empty company.** These balances added to somebody else's would be
+  wrong in a way nothing reports.
+- **The year's income and expense become one figure.** A move carries the balance
+  sheet; the result for the period is posted once, to *Profit & Loss A/c*, and
+  the reconciliation checks it there.
+- **A party is a party, not an account.** A ledger under Sundry Debtors becomes a
+  Customer, and its balance a posting to the receivable account with the
+  Customer named, so ERPNext's ageing and statements work.
+- **A difference in Tally's own opening balances is carried, not refused.**
+  Tally allows one and shows it on its balance sheet. It stays in Temporary
+  Opening, and the result says how much, for somebody to clear.
+
+Before it starts, it checks the company: a fiscal year covering the date, the
+date after any freeze on the accounts and no earlier than the day book's last
+day, a Temporary Opening account, receivable and payable accounts, and a customer
+and supplier group that is not a group of groups. One move runs into a company
+at a time.
+
+There is no undo button. The log lists every record the move made, in the
+order it made them, so taking it out again is a list rather than a search.
 
 ---
 
