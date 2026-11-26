@@ -67,7 +67,9 @@ class CleanStream(io.RawIOBase):
 	was cleaned rather than leave it to be wondered about.
 	"""
 
-	def __init__(self, binary):
+	def __init__(self, binary, owned=()):
+		# What this stream opened on the caller's behalf, closed with it.
+		self._owned = [binary, *owned]
 		head = binary.read(64)
 		self._pending = head
 		self._decoder = codecs.getincrementaldecoder(_encoding(head))(errors="replace")
@@ -80,6 +82,15 @@ class CleanStream(io.RawIOBase):
 
 	def readable(self):
 		return True
+
+	def close(self):
+		for handle in self._owned:
+			try:
+				handle.close()
+			except Exception:
+				pass
+		self._owned = []
+		super().close()
 
 	def _fill(self, want):
 		while len(self._out) < want and not self._done:
@@ -175,18 +186,20 @@ def open_export(source):
 	at 166 MB arrives at 6 MB. Raises `UnsafeExport` for a file it will not
 	read, with the reason in words.
 	"""
+	owned = []
 	if isinstance(source, (bytes, bytearray)):
 		source = io.BytesIO(source)
 	elif isinstance(source, str):
 		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
 		source = open(source, "rb")
+		owned.append(source)
 
 	head = source.read(4)
 	source.seek(0)
 	if head.startswith(b"PK\x03\x04"):
 		archive = zipfile.ZipFile(source)
-		return CleanStream(archive.open(_member(archive)))
-	return CleanStream(source)
+		return CleanStream(archive.open(_member(archive)), owned=[archive, *owned])
+	return CleanStream(source, owned=owned)
 
 
 def iter_elements(stream, tags):
@@ -198,12 +211,16 @@ def iter_elements(stream, tags):
 	# `huge_tree` because a year of vouchers is past lxml's default limits;
 	# entities and the network stay off, because nothing in a Tally export
 	# needs either and lifting the limits is what makes them dangerous.
-	for _event, element in etree.iterparse(
-		stream, tag=tags, huge_tree=True, resolve_entities=False, no_network=True, load_dtd=False
-	):
-		yield element
-		element.clear()
-		parent = element.getparent()
-		if parent is not None:
-			while element.getprevious() is not None:
-				del parent[0]
+	try:
+		for _event, element in etree.iterparse(
+			stream, tag=tags, huge_tree=True, resolve_entities=False, no_network=True, load_dtd=False
+		):
+			yield element
+			element.clear()
+			parent = element.getparent()
+			if parent is not None:
+				while element.getprevious() is not None:
+					del parent[0]
+	finally:
+		# Also when the caller stops early, as a reader looking for one value does.
+		stream.close()
