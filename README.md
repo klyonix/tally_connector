@@ -231,6 +231,16 @@ Drop a Tally XML file, or choose one.
 It creates customers, suppliers, items and UOMs, and writes bank clearance dates
 back onto submitted Payment and Journal Entries.
 
+New customers and suppliers go in the group ERPNext's Selling and Buying
+Settings name, or the first one that is not a group: ERPNext refuses a party in
+a group that has children, such as `All Customer Groups`.
+
+The file can be what Tally writes, UTF-16 with or without its byte order mark,
+or UTF-8, or a zip holding one export. A zip with two exports in it is refused
+rather than guessed between, and the folders a Mac adds to a zip are passed
+over. A file that declares its own entities is refused before it is read: no
+Tally export has one, and it is how a file is built to exhaust a parser.
+
 ---
 
 ## Sync history
