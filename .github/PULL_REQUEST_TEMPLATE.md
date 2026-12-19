@@ -10,6 +10,9 @@ Before you open this pull request:
 5. Put `closes #NN` in the description if it fixes an issue.
 6. Use only demo or made-up data in code, tests, screenshots and this
    description. Never a real company's names, figures or documents.
+7. Open it as a draft while you are still pushing: CI does not run on drafts.
+   Mark it ready for review when it is, and push fixes together rather than one
+   at a time, because each push runs the whole suite.
 -->
 
 ## What and why

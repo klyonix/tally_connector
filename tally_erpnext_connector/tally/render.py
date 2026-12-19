@@ -188,11 +188,84 @@ def _envelope(company: str, report: str, duplicates: str | None = None):
 
 
 def _message(requestdata):
+	stream = _STREAMS.get(requestdata)
+	if stream is not None:
+		stream.flush()
 	return etree.SubElement(requestdata, "TALLYMESSAGE", nsmap={"UDF": "TallyUDF"})
 
 
 def _to_string(root) -> str:
 	return etree.tostring(root, pretty_print=True, xml_declaration=True, encoding="UTF-8").decode("utf-8")
+
+
+# The envelopes being written to a file rather than built whole, by their
+# REQUESTDATA element.
+_STREAMS: dict = {}
+
+
+class _Stream:
+	"""Writes an envelope's messages to a file one at a time.
+
+	The whole tree of a large export is what costs the memory: a year of
+	26,000 vouchers held as one lxml tree took the export to a gigabyte. So
+	each message is written as the next one begins and then dropped, and the
+	tree never holds more than one.
+
+	The bytes are the ones `_to_string` would have written for the whole
+	tree. Each message is serialised inside the same envelope and cut out of
+	it, so its indentation is the indentation the whole file gives it, and
+	pretty printing indents each sibling on its own, so the pieces joined are
+	the file. A test holds the two equal.
+	"""
+
+	def __init__(self, fh, root, data):
+		self.fh, self.root, self.data = fh, root, data
+		self.head = self.tail = None
+		self.written = 0
+		_STREAMS[data] = self
+
+	def _pieces(self):
+		"""The envelope as (before the message, the message, after it)."""
+		text = _to_string(self.root)
+		start = text.index("<TALLYMESSAGE")
+		start = text.rindex("\n", 0, start) + 1
+		end = text.index("\n", text.rindex("</TALLYMESSAGE>")) + 1
+		return text[:start], text[start:end], text[end:]
+
+	def flush(self):
+		"""Write the message in the tree, if there is one, and drop it."""
+		if not len(self.data):
+			return
+		head, message, tail = self._pieces()
+		if self.head is None:
+			self.head, self.tail = head, tail
+			self.fh.write(head)
+		self.fh.write(message)
+		self.written += 1
+		for child in list(self.data):
+			self.data.remove(child)
+
+	def close(self):
+		"""Finish the file. An envelope with no messages is written whole."""
+		self.flush()
+		_STREAMS.pop(self.data, None)
+		if self.head is None:
+			self.fh.write(_to_string(self.root))
+		else:
+			self.fh.write(self.tail)
+		return self.written
+
+
+def _finish(root, data, out):
+	"""The document as a string, or written to `out` when one was given."""
+	if out is None:
+		return _to_string(root)
+	return _STREAMS[data].close()
+
+
+def _open(root, data, out):
+	if out is not None:
+		_Stream(out, root, data)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -301,13 +374,47 @@ def _emitter(resolution):
 	return action
 
 
-def render_masters(company: str, masters: Masters, duplicates: str = DUP_NONE, resolution=None) -> str:
+def _rate_of(value: Decimal, quantity: Decimal, unit: str) -> str:
+	rate = abs(value) / quantity if quantity else Decimal("0")
+	return f"{money(rate):.2f}/{unit}"
+
+
+def _opening_stock(el, item):
+	"""What the item held before the first voucher, in total and by location.
+
+	`OPENINGVALUE` negative is stock held: a live TallyPrime shows -50.00 sent
+	as 50.00, and +50.00 as (-)50.00. The total and the locations are both
+	sent, and add up, because which of the two Tally reads when both are there
+	has not been measured, and sending ones that agree leaves nothing to choose
+	between. Batches are not kept, so every row is Tally's primary batch.
+	"""
+	unit = item.base_unit
+	quantity, value = item.opening_quantity(), item.opening_value()
+	_sub(el, "OPENINGBALANCE", _qty(quantity, unit))
+	_sub(el, "OPENINGRATE", _rate_of(value, quantity, unit))
+	_sub(el, "OPENINGVALUE", _amount(value))
+	for godown, q, v in item.opening:
+		batch = etree.SubElement(el, "BATCHALLOCATIONS.LIST")
+		_sub(batch, "GODOWNNAME", godown or "Main Location")
+		_sub(batch, "BATCHNAME", "Primary Batch")
+		_sub(batch, "OPENINGBALANCE", _qty(q, unit))
+		_sub(batch, "OPENINGRATE", _rate_of(v, q, unit))
+		_sub(batch, "OPENINGVALUE", _amount(v))
+
+
+def render_masters(
+	company: str, masters: Masters, duplicates: str = DUP_NONE, resolution=None, out=None
+) -> str:
 	"""Groups, then ledgers, then units, stock groups and items.
 
 	Order matters within the file as well as between the two files: a child
 	names its parent, and Tally has to have seen the parent.
+
+	With `out`, a text file, the document is written there a master at a time
+	and the number of masters written is returned instead.
 	"""
 	root, data = _envelope(company, MASTERS_REPORT, duplicates)
+	_open(root, data, out)
 	action_for = _emitter(resolution)
 
 	for group in masters.groups:
@@ -387,6 +494,8 @@ def render_masters(company: str, masters: Masters, duplicates: str = DUP_NONE, r
 			hsn = _dated(el, "HSNDETAILS.LIST", masters.applicable_from)
 			_sub(hsn, "SRCOFHSNDETAILS", "Specify Details Here")
 			_sub(hsn, "HSNCODE", item.hsn_code)
+		if item.opening:
+			_opening_stock(el, item)
 		_sub(el, "ISDELETED", "No")
 
 	for ledger in masters.ledgers:
@@ -439,7 +548,7 @@ def render_masters(company: str, masters: Masters, duplicates: str = DUP_NONE, r
 			_sub(mailing, "COUNTRY", address.country)
 			_sub(mailing, "PINCODE", address.pincode)
 
-	return _to_string(root)
+	return _finish(root, data, out)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -488,9 +597,67 @@ def _ledger_entry(parent, line, tag, no_cost_centres=frozenset()):
 	return el
 
 
+def _stock_line(parent, tag, inv, deemed_positive):
+	entry = etree.SubElement(parent, tag)
+	_sub(entry, "STOCKITEMNAME", inv.item)
+	_sub(entry, "ISDEEMEDPOSITIVE", "Yes" if deemed_positive else "No")
+	_sub(entry, "RATE", f"{money(inv.rate):.2f}/{inv.unit}")
+	_sub(entry, "AMOUNT", _amount(inv.amount))
+	_sub(entry, "ACTUALQTY", _qty(inv.quantity, inv.unit))
+	_sub(entry, "BILLEDQTY", _qty(inv.quantity, inv.unit))
+	# The location goes on the batch row, as Tally's own export of a stock
+	# journal puts it; without one Tally uses its primary location.
+	if inv.godown or inv.batch:
+		batch = etree.SubElement(entry, "BATCHALLOCATIONS.LIST")
+		_sub(batch, "GODOWNNAME", inv.godown or "Main Location")
+		_sub(batch, "BATCHNAME", inv.batch or "Primary Batch")
+		_sub(batch, "AMOUNT", _amount(inv.amount))
+		_sub(batch, "ACTUALQTY", _qty(inv.quantity, inv.unit))
+		_sub(batch, "BILLEDQTY", _qty(inv.quantity, inv.unit))
+
+
+def render_stock_voucher(parent, voucher: Voucher, action: str = CREATE, with_guid: bool = False):
+	"""A Stock Journal: what went out of stock, what came in, and no ledger.
+
+	The shape of the one Tally writes itself, read off a live TallyPrime's
+	export of a keyed stock journal: `Consumption Voucher View`, not an
+	invoice, the outward lines in `INVENTORYENTRIESOUT.LIST` and the inward in
+	`INVENTORYENTRIESIN.LIST`, and no ledger entries at all. Tally's export
+	repeats every line in `ALLINVENTORYENTRIES.LIST` as well; that copy is not
+	sent, because importing both lists would be asking it to move the stock
+	twice.
+
+	Direction is the sign, as everywhere in this model: goods in are a debit
+	to stock, written negative, and deemed positive.
+	"""
+	attrib = {"VCHTYPE": voucher.kind, "ACTION": action, "OBJVIEW": "Consumption Voucher View"}
+	if action == ALTER:
+		attrib["TAGNAME"] = "Voucher Number"
+		attrib["TAGVALUE"] = voucher.number
+	el = etree.SubElement(parent, "VOUCHER", attrib=attrib)
+	_sub(el, "DATE", _tally_date(voucher.date))
+	_sub(el, "EFFECTIVEDATE", _tally_date(voucher.date))
+	if with_guid and voucher.tally_guid:
+		_sub(el, "GUID", voucher.tally_guid)
+	_sub(el, "VOUCHERTYPENAME", voucher.kind)
+	_sub(el, "VOUCHERNUMBER", voucher.number)
+	_sub(el, "NARRATION", _narration(voucher.narration))
+	_sub(el, "PERSISTEDVIEW", "Consumption Voucher View")
+	_sub(el, "ISINVOICE", "No")
+	for inv in voucher.inventory:
+		if inv.coming_in:
+			_stock_line(el, "INVENTORYENTRIESIN.LIST", inv, deemed_positive=True)
+	for inv in voucher.inventory:
+		if not inv.coming_in:
+			_stock_line(el, "INVENTORYENTRIESOUT.LIST", inv, deemed_positive=False)
+	return el
+
+
 def render_voucher(
 	parent, voucher: Voucher, action: str = CREATE, with_guid: bool = False, no_cost_centres=frozenset()
 ):
+	if voucher.stock_only:
+		return render_stock_voucher(parent, voucher, action, with_guid)
 	# OBJVIEW is an attribute here and not a child element, which is where
 	# Tally's own export puts it.
 	#
@@ -619,7 +786,12 @@ def render_voucher(
 
 
 def render_vouchers(
-	company: str, vouchers, action: str = CREATE, with_guid: bool = False, no_cost_centres=frozenset()
+	company: str,
+	vouchers,
+	action: str = CREATE,
+	with_guid: bool = False,
+	no_cost_centres=frozenset(),
+	out=None,
 ) -> str:
 	"""The voucher file.
 
@@ -637,11 +809,15 @@ def render_vouchers(
 	to this field. It is off until it has been, because the alternative is
 	sending an unverified structure into something that has already crashed
 	once, and the sync ledger prevents duplicates without Tally's help anyway.
+
+	With `out`, a text file, the document is written there a voucher at a
+	time and the number of vouchers written is returned instead.
 	"""
 	root, data = _envelope(company, VOUCHERS_REPORT)
+	_open(root, data, out)
 	for voucher in vouchers:
 		render_voucher(_message(data), voucher, action, with_guid=with_guid, no_cost_centres=no_cost_centres)
-	return _to_string(root)
+	return _finish(root, data, out)
 
 
 def render(export: Export, duplicates: str = DUP_NONE, action: str = CREATE) -> tuple[str, str]:

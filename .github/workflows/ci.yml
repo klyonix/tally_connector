@@ -1,18 +1,55 @@
 name: CI
 
+# Runs on pull requests that are ready for review, and by hand. Not on a push
+# to develop: every change reaches develop through a pull request whose own run
+# already tested it, and running it again after the merge doubled the compute.
 on:
-  push:
-    branches:
-      - develop
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run still going for the last one.
 concurrency:
-  group: develop-tally_erpnext_connector-${{ github.event.number }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  tests:
+  # Whether anything the server suite tests has changed. A pull request that
+  # touches only documentation or templates skips the suite, and a skipped job
+  # still satisfies the required check. A draft runs nothing until it is ready.
+  changes:
+    name: What changed
     runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -z "$BASE" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          changed=$(git diff --name-only "$BASE...$HEAD")
+          echo "$changed"
+          if echo "$changed" | grep -qvE '\.md$|^\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE|CODEOWNERS)|^docs/'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  tests:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    # A hung test is cut off rather than left to run for six hours.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
     name: Server
@@ -107,7 +144,11 @@ jobs:
             tally_erpnext_connector.tests.test_accounting_only tally_erpnext_connector.tests.test_imp_regressions \
             tally_erpnext_connector.tests.test_master_batching tally_erpnext_connector.tests.test_round_trip \
             tally_erpnext_connector.tests.test_rounding tally_erpnext_connector.tests.test_delivery \
-            tally_erpnext_connector.tests.test_package tally_erpnext_connector.tests.test_results
+            tally_erpnext_connector.tests.test_package tally_erpnext_connector.tests.test_results \
+            tally_erpnext_connector.tests.test_streaming tally_erpnext_connector.tests.test_gstin \
+            tally_erpnext_connector.tests.test_stream tally_erpnext_connector.tests.test_move_plan \
+            tally_erpnext_connector.tests.test_reconcile tally_erpnext_connector.tests.test_amounts \
+            tally_erpnext_connector.tests.test_stock_journal tally_erpnext_connector.tests.test_integrated_company
 
       - name: Run Tests
         working-directory: /home/runner/frappe-bench

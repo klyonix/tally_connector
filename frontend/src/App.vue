@@ -122,13 +122,16 @@ import LucideChevronDown from '~icons/lucide/chevron-down'
 import LucideDownload from '~icons/lucide/download'
 import LucideFileText from '~icons/lucide/file-text'
 import LucideHistory from '~icons/lucide/history'
+import LucideInbox from '~icons/lucide/inbox'
 import LucideLandmark from '~icons/lucide/landmark'
 import LucideLayoutDashboard from '~icons/lucide/layout-dashboard'
 import LucideReceipt from '~icons/lucide/receipt'
 import LucideRuler from '~icons/lucide/ruler'
+import LucideScale from '~icons/lucide/scale'
 import LucideSettings from '~icons/lucide/settings'
 import LucideShieldAlert from '~icons/lucide/shield-alert'
 import LucideShoppingCart from '~icons/lucide/shopping-cart'
+import LucideTruck from '~icons/lucide/truck'
 import LucideUpload from '~icons/lucide/upload'
 import LucideUsers from '~icons/lucide/users'
 import LucideWallet from '~icons/lucide/wallet'
@@ -230,8 +233,11 @@ const sections = computed(() => [
 			item('Overview', LucideLayoutDashboard, { name: 'Overview' }),
 			item('Export to Tally', LucideUpload, { name: 'Export' }),
 			item('Import from Tally', LucideDownload, { name: 'Import' }),
+			item('Move from Tally', LucideTruck, { name: 'Move' }),
+			item('From Tally', LucideInbox, { name: 'FromTally' }),
 			item('Sync History', LucideHistory, { name: 'History' }),
 			item('Validation & Errors', LucideShieldAlert, { name: 'Validation' }),
+			item('Reconcile with Tally', LucideScale, { name: 'Reconcile' }),
 			item('Mapping', LucideArrowLeftRight, { name: 'Mapping' }),
 			item('Settings', LucideSettings, { name: 'Settings' }),
 		],

@@ -192,6 +192,7 @@ _INCLUDE_FOR = {
 	"Processing Journals": "include_journal_entry",
 	"Processing Bank Lines": "include_bank_transaction",
 	"Processing Other Documents": "include_other_documents",
+	"Processing Stock Movements": "send_stock_movements",
 }
 
 

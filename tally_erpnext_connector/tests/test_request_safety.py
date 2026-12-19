@@ -18,7 +18,7 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 from tally_erpnext_connector.patches.v1_1.merge_duplicate_sync_records import keep_of
 from tally_erpnext_connector.utils import sync_ledger
 
-API_MODULES = ("dashboard", "export", "import_data", "jobs", "settings", "sync")
+API_MODULES = ("dashboard", "export", "import_data", "inbox", "jobs", "move", "settings", "sync")
 
 # Every method that writes, imports, pushes to Tally or queues a job.
 WRITES = {
@@ -36,6 +36,13 @@ WRITES = {
 	"export.export_single_document",
 	"import_data.process_tally_xml",
 	"import_data.start_import",
+	"move.start",
+	"inbox.read",
+	"inbox.approve",
+	"inbox.reject",
+	"inbox.approve_master",
+	"inbox.reject_master",
+	"inbox.recheck",
 	"jobs.cancel",
 	"settings.save",
 	"settings.set_sync_enabled",

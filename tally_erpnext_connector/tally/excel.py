@@ -349,6 +349,10 @@ def build_vouchers(vouchers) -> Workbook:
 	book.remove(book.active)
 	sheet = _sheet(book, VOUCHER_SHEET, VOUCHER_COLUMNS)
 	for voucher in vouchers:
+		# Tally's accounting voucher template has no columns for a stock
+		# journal's two sides, so those go in the XML only.
+		if voucher.stock_only:
+			continue
 		for row in _voucher_rows(voucher):
 			sheet.append(_row(VOUCHER_COLUMNS, row))
 	return book

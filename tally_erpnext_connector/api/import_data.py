@@ -1,10 +1,12 @@
 import traceback
 import xml.etree.ElementTree as ET
+import zipfile
 
 import frappe
 from frappe import _
 
 from tally_erpnext_connector.api.export import ADMIN_ROLES, _require
+from tally_erpnext_connector.utils.importer import default_group as _default_group
 
 # A Tally XML file can be tens of megabytes and this reads it into memory,
 # rewrites it with four regular expressions and parses the result. The cap is
@@ -39,7 +41,17 @@ def _clean(xml_data):
 	return re.sub(r"[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]", "", xml_data)
 
 
-def _import_xml(xml_data, reporter=None):
+def _needs(value, what):
+	if not value:
+		frappe.throw(
+			_(
+				"There is no {0} to put new records in. Make one that is not a group, then import again."
+			).format(_(what))
+		)
+	return value
+
+
+def _import_xml(xml_data, reporter=None, company=None):
 	"""
 	Parses Tally XML and imports/updates Masters and Bank Reconciliation dates in ERPNext.
 
@@ -67,7 +79,7 @@ def _import_xml(xml_data, reporter=None):
 		settings = frappe.get_single("Tally Settings")
 		debtors_group = settings.get("sundry_debtors_ledger") or "Sundry Debtors"
 		creditors_group = settings.get("sundry_creditors_ledger") or "Sundry Creditors"
-		company = settings.get("company") or frappe.defaults.get_user_default("Company")
+		company = company or settings.get("company") or frappe.defaults.get_user_default("Company")
 		if not company:
 			company = frappe.db.get_value("Company", {}, "name")
 
@@ -80,6 +92,10 @@ def _import_xml(xml_data, reporter=None):
 			}
 
 		counts = {"customers": 0, "suppliers": 0, "accounts": 0, "items": 0, "bank_allocations": 0}
+		customer_group = _default_group("Customer Group", "Selling Settings", "customer_group")
+		supplier_group = _default_group("Supplier Group", "Buying Settings", "supplier_group")
+		territory = frappe.db.get_single_value("Selling Settings", "territory") or "All Territories"
+		item_group = frappe.db.get_single_value("Stock Settings", "item_group") or "All Item Groups"
 
 		# Find all TALLYMESSAGE nodes
 		# Tally wraps data in <ENVELOPE><BODY><DATA><TALLYMESSAGE>
@@ -109,8 +125,8 @@ def _import_xml(xml_data, reporter=None):
 					if not frappe.db.exists("Customer", ledger_name):
 						customer = frappe.new_doc("Customer")
 						customer.customer_name = ledger_name
-						customer.customer_group = "All Customer Groups"
-						customer.territory = "All Territories"
+						customer.customer_group = _needs(customer_group, "customer group")
+						customer.territory = territory
 						customer.customer_type = "Company"
 						customer.insert(ignore_permissions=True)
 						counts["customers"] += 1
@@ -120,7 +136,7 @@ def _import_xml(xml_data, reporter=None):
 					if not frappe.db.exists("Supplier", ledger_name):
 						supplier = frappe.new_doc("Supplier")
 						supplier.supplier_name = ledger_name
-						supplier.supplier_group = "All Supplier Groups"
+						supplier.supplier_group = _needs(supplier_group, "supplier group")
 						supplier.supplier_type = "Company"
 						supplier.insert(ignore_permissions=True)
 						counts["suppliers"] += 1
@@ -148,7 +164,7 @@ def _import_xml(xml_data, reporter=None):
 					new_item = frappe.new_doc("Item")
 					new_item.item_code = item_name
 					new_item.item_name = item_name
-					new_item.item_group = "All Item Groups"
+					new_item.item_group = item_group
 					new_item.stock_uom = uom
 					new_item.is_stock_item = 1
 					new_item.insert(ignore_permissions=True)
@@ -249,8 +265,8 @@ def process_tally_xml(xml_data: str):
 	return _import_xml(xml_data)
 
 
-def _read_file(file_url):
-	"""The bytes behind an uploaded File, as text.
+def _file_bytes(file_url):
+	"""The bytes behind an uploaded File, after the File's own permission check.
 
 	Read through the `File` document rather than by joining a path onto the
 	site directory, and only after the File's own permission check:
@@ -267,9 +283,28 @@ def _read_file(file_url):
 	doc = frappe.get_doc("File", name)
 	doc.check_permission("read")
 	content = doc.get_content()
-	if isinstance(content, bytes):
-		content = content.decode("utf-8", errors="replace")
+	if isinstance(content, str):
+		content = content.encode("utf-8")
 	return doc, content
+
+
+def _read_file(file_url):
+	"""The bytes behind an uploaded File, as text.
+
+	Decoded the way a Tally export is written rather than as UTF-8 with the
+	errors replaced, which turned every UTF-16 export into noise: UTF-16 with
+	or without its byte order mark, a zip holding the export, and Tally's own
+	forbidden characters taken out. A file that declares its own entities is
+	refused here, before any parser sees it.
+	"""
+	from tally_erpnext_connector.tally.stream import UnsafeExport, open_export
+
+	doc, content = _file_bytes(file_url)
+	try:
+		text = open_export(content).read().decode("utf-8")
+	except (UnsafeExport, zipfile.BadZipFile) as e:
+		frappe.throw(str(e))
+	return doc, text
 
 
 @frappe.whitelist(methods=["GET", "POST"])
@@ -352,6 +387,7 @@ def start_import(file_url: str, company: str | None = None):
 		timeout=3600,
 		log_name=log.name,
 		file_url=file_url,
+		company=log.company,
 	)
 	frappe.db.set_value(
 		"Tally Import Log", log.name, {"job_id": getattr(job, "id", None)}, update_modified=False
@@ -360,7 +396,7 @@ def start_import(file_url: str, company: str | None = None):
 	return {"success": True, "log": log.name, "kind": "import", "queued": True}
 
 
-def run_import(log_name, file_url):
+def run_import(log_name, file_url, company=None):
 	"""The worker. Reports as it goes and writes the outcome to its own log."""
 	from tally_erpnext_connector.api.jobs import IMPORT_STAGES, JobReporter
 
@@ -377,7 +413,7 @@ def run_import(log_name, file_url):
 				"Split it in Tally and import the parts."
 			)
 
-		result = _import_xml(content, reporter=reporter)
+		result = _import_xml(content, reporter=reporter, company=company)
 		if not result.get("success"):
 			reporter.finish("Failed", error=result.get("error"))
 			return result

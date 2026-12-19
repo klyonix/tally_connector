@@ -36,7 +36,9 @@ from tally_erpnext_connector.tally.extract.invoices import (
 	_stock_rate,
 )
 from tally_erpnext_connector.tally.extract.journals import (
-	GL_DOCUMENT_TYPES,
+	NOT_FROM_THE_LEDGER,
+	NOT_SENT,
+	OWN_READERS,
 	_gl_documents,
 	_journals,
 )
@@ -88,6 +90,7 @@ from tally_erpnext_connector.tally.extract.source import (
 	_settings,
 	_strip_company,
 )
+from tally_erpnext_connector.tally.extract.stock import _stock_movements
 from tally_erpnext_connector.tally.extract_rules import UNIT_SYMBOL_MAX
 from tally_erpnext_connector.tally.model import Export, Ledger, Voucher
 from tally_erpnext_connector.utils.ledgers import GROUP_CREDITORS, GROUP_SUSPENSE
@@ -102,6 +105,10 @@ VOUCHER_SOURCES = (
 	# later must go through `backfill_new_settings_defaults`, or upgrading
 	# sites lose these documents silently.
 	("other_documents", "include_other_documents", _gl_documents),
+	# Off unless switched on: the field defaults to nought, so `get` answers it
+	# rather than this tuple's fallback. The money of these documents is in
+	# `other_documents` either way; this is their quantities.
+	("stock_movements", "send_stock_movements", _stock_movements),
 )
 
 
@@ -115,6 +122,7 @@ SOURCE_STAGES = {
 	"journal_entries": ("Processing Journals", "Journal Entry", "posting_date"),
 	"bank_transactions": ("Processing Bank Lines", "Bank Transaction", "date"),
 	"other_documents": ("Processing Other Documents", "GL Entry", "posting_date"),
+	"stock_movements": ("Processing Stock Movements", "Stock Ledger Entry", "posting_date"),
 }
 
 
@@ -135,9 +143,18 @@ def count_vouchers(company, from_date=None, to_date=None, settings=None):
 		_stage, doctype, date_field = SOURCE_STAGES[key]
 		filters = _date_filter({"docstatus": 1, "company": company}, date_field, from_date, to_date)
 		try:
-			if key == "other_documents":
+			if key == "stock_movements":
+				from tally_erpnext_connector.tally.extract.stock import STOCK_DOCUMENTS
+
+				filters.update({"is_cancelled": 0, "voucher_type": ["in", STOCK_DOCUMENTS]})
+				n = len(
+					frappe.get_all(
+						doctype, filters=filters, fields=["voucher_no"], distinct=True, limit_page_length=0
+					)
+				)
+			elif key == "other_documents":
 				# Documents, not GL rows: one voucher each.
-				filters.update({"is_cancelled": 0, "voucher_type": ["in", GL_DOCUMENT_TYPES]})
+				filters.update({"is_cancelled": 0, "voucher_type": ["not in", NOT_FROM_THE_LEDGER]})
 				n = len(
 					frappe.get_all(
 						doctype, filters=filters, fields=["voucher_no"], distinct=True, limit_page_length=0
@@ -168,6 +185,7 @@ VOUCHER_SECTIONS = {
 	"journal_entries": (_journals, {}),
 	"bank_transactions": (_bank_transactions, {}),
 	"other_documents": (_gl_documents, {}),
+	"stock_movements": (_stock_movements, {}),
 }
 
 
@@ -203,7 +221,10 @@ def _as_configured(vouchers, settings=None):
 	"""
 	if sending_inventory(settings):
 		return list(vouchers)
-	return [without_stock(voucher) for voucher in vouchers]
+	# A stock voucher is nothing but its stock, so an accounting-only site
+	# gets none of them rather than empty vouchers. Their money still goes, on
+	# the journals built from the ledger.
+	return [without_stock(voucher) for voucher in vouchers if not voucher.stock_only]
 
 
 def extract_vouchers(section, company, from_date=None, to_date=None, only=None) -> list[Voucher]:

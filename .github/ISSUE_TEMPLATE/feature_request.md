@@ -1,7 +1,7 @@
 ---
 name: Feature request
 about: Suggest something Tally ERPNext Connector should do
-labels: enhancement
+labels: enhancement, needs-triage
 ---
 
 ## The problem

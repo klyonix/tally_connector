@@ -5,6 +5,11 @@ sent, to the paisa. The year's profit was still wrong: Expense Claims, Stock
 Entries and Purchase Receipts post to the ledger and no reader read them. Comparing Tally
 with what was sent cannot see what was never sent, so the comparison has to
 start from ERPNext's own ledger.
+
+The fix was a list of those three, and the list was the same mistake again:
+Delivery Notes and Stock Reconciliations post under perpetual inventory, and
+neither was on it. Everything that posts is now sent unless it has a reader
+of its own or is deliberately left out.
 """
 
 import datetime
@@ -13,18 +18,9 @@ from decimal import Decimal
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_erpnext_connector.tally.extract import GL_DOCUMENT_TYPES, _gl_documents
+from tally_erpnext_connector.tally.extract import NOT_FROM_THE_LEDGER, NOT_SENT, OWN_READERS, _gl_documents
 from tally_erpnext_connector.utils.ledgers import ledger_name
 from tally_erpnext_connector.utils.sync_ledger import _doctype_for
-
-# Read by a reader of their own.
-READERS = {"Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry"}
-
-# Posts to the ledger and is deliberately not sent, with the reason.
-NOT_SENT = {
-	"Period Closing Voucher": "Tally closes its own year; sending ERPNext's closing entry as well "
-	"would close it twice.",
-}
 
 
 class TestEveryPostingDocumentIsRead(IntegrationTestCase):
@@ -35,10 +31,50 @@ class TestEveryPostingDocumentIsRead(IntegrationTestCase):
 		posting = set(
 			frappe.get_all("GL Entry", filters={"is_cancelled": 0}, pluck="voucher_type", distinct=True)
 		)
-		read = READERS | set(GL_DOCUMENT_TYPES) | set(NOT_SENT)
+		from_ledger = {v.source_doctype for v in _gl_documents_everywhere()}
+		read = set(OWN_READERS) | from_ledger | set(NOT_SENT)
 		self.assertEqual(
 			sorted(posting - read), [], "These post to ERPNext's ledger and nothing sends them to Tally."
 		)
+
+	def test_a_document_type_no_list_names_is_sent(self):
+		"""A Delivery Note posts stock and cost of goods sold, and was on no list."""
+		company = frappe.db.get_value("Company", {}, "name")
+		stock = frappe.db.get_value(
+			"Account", {"company": company, "account_type": "Stock", "is_group": 0}, "name"
+		)
+		cost = frappe.db.get_value(
+			"Account", {"company": company, "account_type": "Cost of Goods Sold", "is_group": 0}, "name"
+		)
+		if not (stock and cost):
+			self.skipTest("this company has no stock and cost of goods sold accounts")
+		for account, debit, credit in ((cost, 250, 0), (stock, 0, 250)):
+			frappe.get_doc(
+				{
+					"doctype": "GL Entry",
+					"company": company,
+					"posting_date": "2026-04-10",
+					"account": account,
+					"debit": debit,
+					"credit": credit,
+					"debit_in_account_currency": debit,
+					"credit_in_account_currency": credit,
+					"voucher_type": "Delivery Note",
+					"voucher_no": "DN-COMPLETENESS-PROBE",
+					"is_cancelled": 0,
+					"docstatus": 1,
+				}
+			).db_insert()
+		vouchers = _gl_documents(company, "2026-04-10", "2026-04-10", only="DN-COMPLETENESS-PROBE")
+		self.assertEqual(
+			[(v.source_doctype, v.number) for v in vouchers], [("Delivery Note", "DN-COMPLETENESS-PROBE")]
+		)
+		self.assertEqual(vouchers[0].imbalance(), 0)
+
+
+def _gl_documents_everywhere():
+	for company in frappe.get_all("Company", pluck="name"):
+		yield from _gl_documents(company, None, None)
 
 
 class TestOtherDocumentsCarryTheirOwnLedger(IntegrationTestCase):
@@ -47,9 +83,9 @@ class TestOtherDocumentsCarryTheirOwnLedger(IntegrationTestCase):
 		row = frappe.db.sql(
 			"""
             SELECT company FROM `tabGL Entry`
-             WHERE is_cancelled = 0 AND voucher_type IN %s
+             WHERE is_cancelled = 0 AND voucher_type NOT IN %s
              LIMIT 1""",
-			(GL_DOCUMENT_TYPES,),
+			(NOT_FROM_THE_LEDGER,),
 		)
 		if not row:
 			self.skipTest("no expense claim, stock entry or purchase receipt here")
@@ -60,8 +96,8 @@ class TestOtherDocumentsCarryTheirOwnLedger(IntegrationTestCase):
 		documents = frappe.db.sql(
 			"""
             SELECT COUNT(DISTINCT voucher_no) FROM `tabGL Entry`
-             WHERE is_cancelled = 0 AND company = %s AND voucher_type IN %s""",
-			(self.company, GL_DOCUMENT_TYPES),
+             WHERE is_cancelled = 0 AND company = %s AND voucher_type NOT IN %s""",
+			(self.company, NOT_FROM_THE_LEDGER),
 		)[0][0]
 		self.assertEqual(len(self.vouchers), documents)
 
@@ -76,9 +112,9 @@ class TestOtherDocumentsCarryTheirOwnLedger(IntegrationTestCase):
             SELECT COALESCE(SUM(g.credit - g.debit), 0)
               FROM `tabGL Entry` g JOIN `tabAccount` a ON a.name = g.account
              WHERE g.is_cancelled = 0 AND g.company = %s
-               AND g.voucher_type IN %s
+               AND g.voucher_type NOT IN %s
                AND a.root_type IN ('Income', 'Expense')""",
-			(self.company, GL_DOCUMENT_TYPES),
+			(self.company, NOT_FROM_THE_LEDGER),
 		)[0][0]
 		roots = {
 			ledger_name(a.name, self.company): a.root_type

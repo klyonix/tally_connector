@@ -94,7 +94,94 @@ def gst_accounts(company):
 	return mapping
 
 
+# The three party types, in the order that decides who keeps a shared name.
+# A customer keeps it because that is who held it before parties were told
+# apart, so a ledger already in Tally keeps its history.
+PARTY_TYPES = (
+	("Customer", "customer_name"),
+	("Supplier", "supplier_name"),
+	("Employee", "employee_name"),
+)
+
+
 @request_cache
+def _account_ledger_names():
+	"""Every ledger name the chart gives an account, as Tally compares names.
+
+	Across every company, because a party's ledger name is decided once for
+	the site rather than per company. A party that shares a name with an
+	account would otherwise be dropped in favour of the account, and its
+	invoices posted to it.
+	"""
+	from tally_erpnext_connector.tally.extract_rules import tally_key
+
+	rows = frappe.get_all("Account", filters={"is_group": 0}, fields=["name", "company"], limit_page_length=0)
+	return {tally_key(ledger_name(r.name, r.company)) for r in rows}
+
+
+@request_cache
+def _party_resolution():
+	"""Each party's ledger name, and the parties that could not have their own.
+
+	Tally holds one ledger per name, compared without case or punctuation. A
+	customer and a supplier of the same name, two customers sharing one, or a
+	party named like an account, all went to **one** ledger: the second was
+	dropped from the masters and its vouchers posted to the first, with its
+	GSTIN and address lost. So each gets a ledger of its own, and the name only
+	changes where it has to.
+
+	The first claim keeps the name: customers before suppliers before
+	employees, and within a type the oldest record, which is the one most
+	likely to be in Tally already. A second party of another type is told
+	apart by its type, `Acme (Supplier)`; a second of the same type by its id,
+	`Acme (CUST-0002)`. Returns (names, renamed), where `renamed` says why
+	each was changed, so validation can list every one.
+	"""
+	from tally_erpnext_connector.tally.extract_rules import tally_key
+
+	taken = set(_account_ledger_names())
+	holders = {}
+	names, renamed = {}, []
+	for doctype, field in PARTY_TYPES:
+		rows = frappe.get_all(
+			doctype, fields=["name", field], order_by="creation asc, name asc", limit_page_length=0
+		)
+		for row in rows:
+			wanted = party_ledger_name(row.get(field) or row.name)
+			key = tally_key(wanted)
+			if key and key not in taken:
+				taken.add(key)
+				holders[key] = (doctype, row.name)
+				names[(doctype, row.name)] = wanted
+				continue
+			holder = holders.get(key)
+			candidates = [f"{wanted} ({row.name})"]
+			if not holder or holder[0] != doctype:
+				candidates.insert(0, f"{wanted} ({doctype})")
+			chosen, n = None, 2
+			for candidate in candidates:
+				if tally_key(candidate) not in taken:
+					chosen = candidate
+					break
+			while chosen is None:
+				candidate = f"{wanted} ({row.name} {n})"
+				if tally_key(candidate) not in taken:
+					chosen = candidate
+				n += 1
+			taken.add(tally_key(chosen))
+			names[(doctype, row.name)] = chosen
+			renamed.append(
+				{
+					"party_type": doctype,
+					"party": row.name,
+					"wanted": wanted,
+					"ledger": chosen,
+					"shared_with": f"{holder[0]} {holder[1]}" if holder else "an account",
+				}
+			)
+	return names, renamed
+
+
 def _party_names():
 	"""Party id -> the ledger name Tally knows it by, for all three party types.
 
@@ -110,17 +197,15 @@ def _party_names():
 
 	This is the same defect `stock_item_name` was written for, and the same fix:
 	resolve from the thing that does not change, and keep the snapshot only as a
-	fallback for a party that has since been deleted.
+	fallback for a party that has since been deleted. Parties that share a name
+	are told apart in `_party_resolution`.
 	"""
-	names = {}
-	for doctype, field in (
-		("Customer", "customer_name"),
-		("Supplier", "supplier_name"),
-		("Employee", "employee_name"),
-	):
-		for row in frappe.get_all(doctype, fields=["name", field], limit_page_length=0):
-			names[(doctype, row.name)] = party_ledger_name(row.get(field) or row.name)
-	return names
+	return _party_resolution()[0]
+
+
+def renamed_parties():
+	"""The parties whose ledger name is not their own name, and why."""
+	return list(_party_resolution()[1])
 
 
 def _party_name(party_type, party_id, fallback=""):

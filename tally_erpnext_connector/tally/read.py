@@ -17,6 +17,7 @@ care which exporter wrote it.
 from __future__ import annotations
 
 import datetime
+import io
 import re
 
 from lxml import etree
@@ -122,9 +123,48 @@ def _address(el):
 	)
 
 
-def read_masters(xml: str) -> Masters:
-	root = etree.fromstring(xml.encode("utf-8"))
+def _open(source):
+	"""A byte stream over an export given as XML text, bytes or a file path."""
+	if isinstance(source, bytes | bytearray):
+		return io.BytesIO(source)
+	if source.lstrip("\ufeff \t\r\n").startswith("<"):
+		return io.BytesIO(source.encode("utf-8"))
+	# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
+	return open(source, "rb")
+
+
+def _parts(source):
+	"""Each TALLYMESSAGE of an export, one at a time.
+
+	A year of vouchers read as one tree is what took an export's memory past
+	a gigabyte, so each message is read, handed over and dropped. Every
+	reader below runs on a message exactly as it ran on the whole document,
+	so what it reads is the same; a document with no TALLYMESSAGE at all is
+	read whole, as before.
+	"""
+	seen = False
+	with _open(source) as stream:
+		for _event, message in etree.iterparse(stream, tag="TALLYMESSAGE", huge_tree=True):
+			seen = True
+			yield message
+			message.clear()
+			parent = message.getparent()
+			if parent is not None:
+				while message.getprevious() is not None:
+					del parent[0]
+	if not seen:
+		with _open(source) as stream:
+			yield etree.parse(stream, etree.XMLParser(huge_tree=True)).getroot()
+
+
+def read_masters(xml) -> Masters:
 	masters = Masters()
+	for root in _parts(xml):
+		_read_masters_into(root, masters)
+	return masters
+
+
+def _read_masters_into(root, masters):
 	for el in root.iter("GROUP"):
 		masters.groups.append(Group(name=el.get("NAME") or _text(el, "NAME"), parent=_text(el, "PARENT")))
 	for el in root.iter("UNIT"):
@@ -180,7 +220,6 @@ def read_masters(xml: str) -> Masters:
 				address=_address(el),
 			)
 		)
-	return masters
 
 
 def _lines(voucher_el):
@@ -208,9 +247,23 @@ def _lines(voucher_el):
 	return out
 
 
-def _inventory(voucher_el):
+# What a stock journal's two sides are called, and which way each goes.
+STOCK_SIDES = (("INVENTORYENTRIESIN.LIST", True), ("INVENTORYENTRIESOUT.LIST", False))
+
+
+def _stock_sides(voucher_el):
+	"""A stock journal's lines, from its in and out lists."""
 	out = []
-	for el in voucher_el.findall("ALLINVENTORYENTRIES.LIST"):
+	for tag, inward in STOCK_SIDES:
+		for line in _inventory(voucher_el, tag):
+			line.inward = inward
+			out.append(line)
+	return out
+
+
+def _inventory(voucher_el, tag="ALLINVENTORYENTRIES.LIST"):
+	out = []
+	for el in voucher_el.findall(tag):
 		qty, qty_unit = _split_qty(_text(el, "ACTUALQTY"))
 		rate, rate_unit = _split_rate(_text(el, "RATE"))
 		out.append(
@@ -228,9 +281,20 @@ def _inventory(voucher_el):
 	return out
 
 
-def read_vouchers(xml: str) -> list[Voucher]:
-	root = etree.fromstring(xml.encode("utf-8"))
+def _is_stock_journal(el):
+	"""A voucher that moves stock and posts to no ledger: it says so in its view."""
+	view = (_text(el, "PERSISTEDVIEW") or el.get("OBJVIEW") or "").strip().lower()
+	return view == "consumption voucher view"
+
+
+def read_vouchers(xml) -> list[Voucher]:
 	out = []
+	for root in _parts(xml):
+		_read_vouchers_into(root, out)
+	return out
+
+
+def _read_vouchers_into(root, out):
 	for el in root.iter("VOUCHER"):
 		out.append(
 			Voucher(
@@ -253,22 +317,28 @@ def read_vouchers(xml: str) -> list[Voucher]:
 				guid=_text(el, "GUID"),
 				reference=_text(el, "REFERENCE"),
 				lines=_lines(el),
-				inventory=_inventory(el),
+				inventory=_stock_sides(el) if _is_stock_journal(el) else _inventory(el),
+				stock_only=_is_stock_journal(el),
 				# What the file itself says, rather than what the voucher type is
 				# called - the name is a setting, so it is not evidence either way.
 				is_invoice_kind=_text(el, "ISINVOICE").strip().lower() == "yes",
 			)
 		)
-	return out
 
 
-def read_company(xml: str) -> str:
-	root = etree.fromstring(xml.encode("utf-8"))
-	return root.findtext(".//SVCURRENTCOMPANY") or ""
+def read_company(xml) -> str:
+	with _open(xml) as stream:
+		for _event, el in etree.iterparse(stream, tag="SVCURRENTCOMPANY", huge_tree=True):
+			return (el.text or "").strip()
+	return ""
 
 
-def read_export(masters_xml: str, vouchers_xml: str) -> Export:
-	"""The pair of files an export produces, as one model."""
+def read_export(masters_xml, vouchers_xml) -> Export:
+	"""The pair of files an export produces, as one model.
+
+	Each may be the XML itself or the path of the file holding it; a path is
+	read a message at a time.
+	"""
 	return Export(
 		company=read_company(masters_xml) or read_company(vouchers_xml),
 		masters=read_masters(masters_xml),

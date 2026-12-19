@@ -36,6 +36,7 @@ GROUPS = {
 		"include_stock_groups",
 		"include_godowns",
 		"include_uoms",
+		"send_stock_movements",
 	),
 	"vouchers": (
 		"sales_voucher_type",
@@ -46,6 +47,7 @@ GROUPS = {
 		"contra_voucher_type",
 		"credit_note_voucher_type",
 		"debit_note_voucher_type",
+		"stock_journal_voucher_type",
 	),
 	"ledgers": (
 		"sales_ledger",
@@ -58,7 +60,7 @@ GROUPS = {
 		"gst_output_ledger",
 		"gst_input_ledger",
 	),
-	"sync": ("enable_auto_sync", "auto_sync_interval", "bank_recon_master"),
+	"sync": ("enable_auto_sync", "auto_sync_interval", "bank_recon_master", "inbox_from_date"),
 }
 
 WRITABLE = tuple(f for fields in GROUPS.values() for f in fields)

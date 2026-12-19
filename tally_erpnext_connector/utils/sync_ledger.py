@@ -431,6 +431,19 @@ def record_results(vouchers, records, erpnext_company, tally_company):
 	return {"records": len(written)}
 
 
+def document_name(source_name):
+	"""The ERPNext document a sync record is about.
+
+	A stock document goes to Tally twice, its money as a Journal under its own
+	name and its quantities as a stock voucher under the name with a suffix,
+	so the two are recorded apart. Both are about the one document.
+	"""
+	from tally_erpnext_connector.tally.extract.stock import STOCK_SUFFIX
+
+	name = source_name or ""
+	return name[: -len(STOCK_SUFFIX)] if name.endswith(STOCK_SUFFIX) else name
+
+
 def stale(erpnext_company=None, tally_company=None):
 	"""Documents Tally still holds that ERPNext no longer stands behind.
 
@@ -479,7 +492,7 @@ def stale(erpnext_company=None, tally_company=None):
 
 	out = []
 	for doctype, group in by_doctype.items():
-		names = [r.source_name for r in group]
+		names = sorted({document_name(r.source_name) for r in group})
 		try:
 			live = {
 				d.name: d
@@ -503,15 +516,16 @@ def stale(erpnext_company=None, tally_company=None):
 			# A doctype this bench has not got is not a reason to lose the rest.
 			continue
 		for row in group:
-			doc = live.get(row.source_name)
+			name = document_name(row.source_name)
+			doc = live.get(name)
 			if doc is None:
 				out.append((row, "deleted", ""))
 			elif doc.docstatus == 2:
 				out.append(
 					(
 						row,
-						"amended" if row.source_name in successors else "cancelled",
-						successors.get(row.source_name, ""),
+						"amended" if name in successors else "cancelled",
+						successors.get(name, ""),
 					)
 				)
 	return out
