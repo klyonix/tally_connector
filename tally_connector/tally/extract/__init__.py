@@ -36,7 +36,9 @@ from tally_connector.tally.extract.invoices import (
 	_stock_rate,
 )
 from tally_connector.tally.extract.journals import (
-	GL_DOCUMENT_TYPES,
+	NOT_FROM_THE_LEDGER,
+	NOT_SENT,
+	OWN_READERS,
 	_gl_documents,
 	_journals,
 )
@@ -137,7 +139,7 @@ def count_vouchers(company, from_date=None, to_date=None, settings=None):
 		try:
 			if key == "other_documents":
 				# Documents, not GL rows: one voucher each.
-				filters.update({"is_cancelled": 0, "voucher_type": ["in", GL_DOCUMENT_TYPES]})
+				filters.update({"is_cancelled": 0, "voucher_type": ["not in", NOT_FROM_THE_LEDGER]})
 				n = len(
 					frappe.get_all(
 						doctype, filters=filters, fields=["voucher_no"], distinct=True, limit_page_length=0

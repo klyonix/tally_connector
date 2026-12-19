@@ -520,11 +520,15 @@ and in every quantity - so the three cannot disagree.
 with a duty head. That is the only place Tally reads them from when it builds a
 return; a GST ledger anywhere else imports perfectly and is missing from GSTR-1.
 
-**Every document that posts reaches Tally.** Expense Claims, Stock Entries and
-Purchase Receipts have no reader of their own, so each goes as a Journal built
-from the entries it made in ERPNext's general ledger. The export is checked
-against that ledger, not against what was sent, which is what catches a
-document type nothing reads.
+**Every document that posts reaches Tally.** Sales and purchase invoices,
+payments and journals have readers of their own. Everything else that posts to
+ERPNext's general ledger goes as a Journal built from the entries it made there:
+Expense Claims, Stock Entries, Purchase Receipts, Delivery Notes and Stock
+Reconciliations under perpetual inventory, Landed Cost Vouchers, and whatever
+ERPNext adds that posts. The only document left out is the Period Closing
+Voucher, because Tally closes its own year. The export is checked against that
+ledger, not against what was sent, which is what catches a document type nothing
+reads.
 
 **Rounding follows ERPNext.** Where rounding is on, the party is posted the
 *rounded* total and the difference goes to Round Off - the same entry ERPNext
