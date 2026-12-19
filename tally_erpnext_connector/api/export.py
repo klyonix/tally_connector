@@ -619,8 +619,16 @@ def run_full_export(log_name, from_date, to_date, company, push=False, export_fo
 			ext = EXTENSION.get(export_format, "xml")
 			masters_path = os.path.join(tmp, f"01_masters.{ext}")
 			vouchers_path = os.path.join(tmp, f"02_vouchers.{ext}")
+			parts = {}
 			counts = write_full_export(
-				from_date, to_date, company, masters_path, vouchers_path, reporter=reporter, fmt=export_format
+				from_date,
+				to_date,
+				company,
+				masters_path,
+				vouchers_path,
+				reporter=reporter,
+				fmt=export_format,
+				parts=parts,
 			)
 
 			reporter.at("Final Validation")
@@ -731,18 +739,38 @@ def run_full_export(log_name, from_date, to_date, company, push=False, export_fo
 			if push:
 				# Masters first, and stop if they fail: vouchers sent into a
 				# company without the ledgers are refused line by line.
+				#
+				# A batch at a time, through the same two functions every other
+				# push uses. This sent each file whole, which is what a live
+				# TallyPrime answered a memory access violation to - and it wrote
+				# nothing to the sync ledger, so every full push posted every
+				# voucher again. The parts are the ones the files were rendered
+				# from, so what is sent is what was downloaded and validated.
 				reporter.at("Sending to Tally")
-				masters_xml = _read_text(masters_path)
-				master_result = push_to_tally(masters_xml, log_name)
+				master_result = push_masters(
+					parts["tally_company"],
+					parts["masters"],
+					parts["duplicates"],
+					parts["resolution"],
+					log_name,
+					name_refusals=True,
+				)
 				result["tally_masters"] = master_result
-				del masters_xml
 				if not master_result.get("success"):
 					result["success"] = False
+					refused = master_result.get("refused") or []
 					if master_result.get("unknown"):
 						result["error"] = (
 							"Tally's answer to the masters could not be read, so "
 							"whether they arrived is unknown and the vouchers "
 							"were not sent. Check Tally.imp before sending again."
+						)
+					elif refused:
+						shown = ", ".join(repr(r["name"]) for r in refused[:10])
+						more = f" and {len(refused) - 10} more" if len(refused) > 10 else ""
+						result["error"] = (
+							f"Tally refused {len(refused)} masters, so the vouchers were not "
+							f"sent: {shown}{more}."
 						)
 					else:
 						result["error"] = (
@@ -757,10 +785,16 @@ def run_full_export(log_name, from_date, to_date, company, push=False, export_fo
 					)
 					frappe.db.commit()  # nosemgrep: frappe-manual-commit - the polling screen reads this log
 					return result
-				vouchers_xml = _read_text(vouchers_path)
-				voucher_result = push_to_tally(vouchers_xml, log_name)
+				voucher_result = push_vouchers(
+					parts["tally_company"],
+					parts["vouchers"],
+					parts["action"],
+					log_name,
+					no_cost_centres=parts["no_cost_centres"],
+					with_guid=parts["with_guid"],
+					erpnext_company=parts["erpnext_company"],
+				)
 				result["tally_vouchers"] = voucher_result
-				del vouchers_xml
 
 			reporter.summarise(findings)
 
