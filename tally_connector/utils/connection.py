@@ -682,8 +682,11 @@ def push_masters(
 			# be read. An `unknown` means Tally fell over or said something
 			# unreadable, and sending it another 250 requests one at a time is
 			# how a wounded Tally is finished off - which is the failure this
-			# whole batching exists to avoid. Stop, as before.
-			if not name_refusals or result.get("unknown"):
+			# whole batching exists to avoid. Nor is it for a batch that never
+			# reached Tally: there is nothing to name, and every master sent
+			# alone would wait through the transport's retries in turn. Stop,
+			# as before.
+			if not name_refusals or result.get("unknown") or result.get("reached") is False:
 				summary["stopped_at"] = number
 				return summary
 
