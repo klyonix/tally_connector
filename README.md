@@ -136,7 +136,16 @@ a refused import.
 
 **Push to Tally** does the same thing over the network, masters first, and stops
 if the masters fail rather than sending vouchers into a company that has no
-ledgers for them.
+ledgers for them. It sends a batch at a time (250 masters, 200 vouchers) and
+records every voucher Tally takes, so a second push sends only what is new or
+changed.
+
+One push at a time goes into a Tally company. Two at once, the hourly sync and a
+person pressing the button, would each decide the same vouchers are new before
+either had recorded them, and Tally would take both copies. A second push waits
+a few seconds, then stops with *Another push is running* and sends nothing. Once
+it does start, it checks the sync record again and leaves out whatever another
+push recorded while its file was being built.
 
 A push that could not connect, or that Tally was too busy to serve, is tried
 again a few times, because nothing of it can be in Tally. A push Tally received
@@ -181,6 +190,13 @@ bill reference is one problem to fix, not 465 rows to read:
 | **Books wrong** | It imports cleanly and the books are wrong - a GST ledger outside *Duties & Taxes* is missing from GSTR-1, and nothing anywhere reports it. |
 
 Where the subject is an ERPNext document, it is a link straight to the record.
+
+**GSTINs are checked too**, because Tally takes a party's GSTIN as given: a
+mistyped character, a PAN in the GSTIN field, lower case, or a number registered
+in a state other than the address's all import cleanly and surface later as an
+invoice the buyer cannot claim. Each is a *Books wrong* finding on the ledger or
+voucher that carries it. The check digit and state codes are the GST network's
+own; whether the number is registered is a question only the GST portal answers.
 
 **Ask Tally** is separate and optional: it asks the destination company what
 voucher types it has and when its books begin. The two checks that need it are

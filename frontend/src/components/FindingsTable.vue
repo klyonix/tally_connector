@@ -164,6 +164,7 @@ const CHECK_LABELS: Record<string, string> = {
 	'group cycle': "Groups are each other's parent",
 	'group parent': 'Group parent does not exist',
 	'gst ledger': 'GST ledger misplaced',
+	gstin: 'GSTIN the GST network will not accept',
 	hsn: 'Missing HSN code',
 	'item parent': 'Stock group is never created',
 	'ledger parent': 'Ledger group does not exist',
