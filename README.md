@@ -70,6 +70,18 @@ than pretend, but nothing will happen.
 Press **Test connection** - it answers in about five seconds either way, so a
 Tally that is switched off tells you quickly.
 
+**Tally and Frappe both default to port 9000.** Frappe's realtime server, the one
+`bench start` runs for live updates, listens on 9000, and so does Tally's XML
+server. If Tally and a bench run on the same machine, whichever starts second
+cannot have the port, and **Test connection** may reach Frappe instead of Tally.
+Move one of them:
+
+- **Tally:** in TallyPrime, *Help (F1) > Settings > Connectivity > Client/Server
+  configuration*, set the port to something free such as `9002`, restart Tally,
+  and enter the same port here.
+- **Frappe:** set `socketio_port` in `sites/common_site_config.json` to another
+  port and restart the bench.
+
 If ERPNext is in the cloud and Tally is on an office LAN, a direct push will not
 work. Use **Download XML** and import the files by hand; everything else works
 the same.
