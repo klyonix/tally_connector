@@ -1071,6 +1071,7 @@ def preflight(
 	_require(EXPORT_ROLES)
 	import tempfile
 
+	from tally_connector.tally.extract.naming import renamed_parties
 	from tally_connector.tally.read import malformed_amounts, read_export
 	from tally_connector.tally.validate import validate
 
@@ -1106,6 +1107,10 @@ def preflight(
 		"counts": {k: v for k, v in counts.items() if k != "unresolved_ledgers"},
 		"unresolved_ledgers": counts.get("unresolved_ledgers", []),
 		"validation": payload,
+		# Not a finding: nothing is wrong, and the file imports as it is. It is
+		# what somebody looking for a party in Tally needs to know, because its
+		# ledger is not called what the party is called.
+		"renamed_parties": renamed_parties(),
 		"certification": certification.to_dict(),
 		"certification_text": certification.as_text(),
 		# Kept for the existing screens, and now the same answer the
