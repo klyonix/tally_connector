@@ -11,6 +11,8 @@
   "records_failed",
   "imported_at",
   "error_log",
+  "validation_summary",
+  "summary",
   "file_attachment",
   "company",
   "file_name",
@@ -33,7 +35,7 @@
    "fieldtype": "Select",
    "in_list_view": 1,
    "label": "Import Type",
-   "options": "Receipt\nPayment\nJournal\nMaster\nTally XML",
+   "options": "Receipt\nPayment\nJournal\nMaster\nTally XML\nMove from Tally",
    "reqd": 1
   },
   {
@@ -68,6 +70,22 @@
    "label": "Error Log",
    "options": "Text",
    "read_only": 1
+  },
+  {
+   "fieldname": "validation_summary",
+   "fieldtype": "Code",
+   "label": "Findings",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "What was found in the files before anything was written, one row per kind of problem."
+  },
+  {
+   "fieldname": "summary",
+   "fieldtype": "Code",
+   "label": "Result",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "What the import made, the balances it posted, and any ledger whose balance in ERPNext differs from Tally's."
   },
   {
    "fieldname": "file_attachment",
@@ -158,7 +176,7 @@
  ],
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-23 12:08:39.070122",
+ "modified": "2026-11-27 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Import Log",

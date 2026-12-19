@@ -21,6 +21,8 @@ from frappe.tests import IntegrationTestCase
 
 from tally_connector.api import export as export_api
 from tally_connector.api import import_data as import_api
+from tally_connector.api import inbox as inbox_api
+from tally_connector.api import move as move_api
 
 # `has_app_permission` decides whether a tile is drawn and reads nothing.
 UNFENCED_BY_DESIGN = {"has_app_permission"}
@@ -89,6 +91,39 @@ class TestEndpointsAreFenced(IntegrationTestCase):
 	def test_the_import_endpoint_is_fenced_more_narrowly_than_the_export(self):
 		self.assertIn("_require(ADMIN_ROLES)", inspect.getsource(import_api.process_tally_xml))
 		self.assertNotIn("Accounts User", export_api.ADMIN_ROLES)
+
+	def test_deciding_on_a_tally_voucher_is_fenced_as_narrowly_as_importing(self):
+		"""Approving puts a draft in the ledger; looking does not."""
+		found = _whitelisted(inbox_api)
+		self.assertEqual(
+			set(found),
+			{
+				"read",
+				"rows",
+				"detail",
+				"approve",
+				"reject",
+				"summary",
+				"masters",
+				"approve_master",
+				"reject_master",
+				"recheck",
+			},
+		)
+		for name in ("approve", "reject", "approve_master", "reject_master"):
+			with self.subTest(endpoint=name):
+				self.assertIn("_require(ADMIN_ROLES)", inspect.getsource(found[name]))
+		for name in ("read", "rows", "detail", "summary", "masters", "recheck"):
+			with self.subTest(endpoint=name):
+				self.assertIn("_require(", inspect.getsource(found[name]))
+
+	def test_moving_books_is_fenced_as_narrowly_as_importing(self):
+		"""It writes a whole chart and its balances into the ledger."""
+		found = _whitelisted(move_api)
+		self.assertEqual(set(found), {"preview", "start"})
+		for name, fn in found.items():
+			with self.subTest(endpoint=name):
+				self.assertIn("_require(ADMIN_ROLES)", inspect.getsource(fn))
 
 	def test_a_website_user_is_refused_by_the_role_fence(self):
 		"""The behaviour, and *which* refusal fired.
