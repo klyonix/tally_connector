@@ -49,10 +49,14 @@ def movements(vouchers) -> dict[str, Decimal]:
 	"""
 	out: dict[str, Decimal] = {}
 	for voucher in vouchers:
+		# A stock journal moves quantities and posts to no ledger.
+		if getattr(voucher, "stock_only", False):
+			continue
 		for line in voucher.lines:
 			out[line.ledger] = out.get(line.ledger, ZERO) + Decimal(line.amount)
 		for inv in voucher.inventory:
-			out[inv.ledger] = out.get(inv.ledger, ZERO) + Decimal(inv.amount)
+			if inv.ledger:
+				out[inv.ledger] = out.get(inv.ledger, ZERO) + Decimal(inv.amount)
 	return {name: value.quantize(TOLERANCE) for name, value in out.items()}
 
 
