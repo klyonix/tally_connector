@@ -18,7 +18,7 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 from tally_connector.patches.v1_1.merge_duplicate_sync_records import keep_of
 from tally_connector.utils import sync_ledger
 
-API_MODULES = ("dashboard", "export", "import_data", "jobs", "settings", "sync")
+API_MODULES = ("dashboard", "export", "import_data", "inbox", "jobs", "move", "settings", "sync")
 
 # Every method that writes, imports, pushes to Tally or queues a job.
 WRITES = {
@@ -36,6 +36,13 @@ WRITES = {
 	"export.export_single_document",
 	"import_data.process_tally_xml",
 	"import_data.start_import",
+	"move.start",
+	"inbox.read",
+	"inbox.approve",
+	"inbox.reject",
+	"inbox.approve_master",
+	"inbox.reject_master",
+	"inbox.recheck",
 	"jobs.cancel",
 	"settings.save",
 	"settings.set_sync_enabled",
@@ -63,8 +70,10 @@ class TestHttpMethods(UnitTestCase):
 		found = dict(_whitelisted())
 		self.assertEqual(WRITES - set(found), set(), "a write method was renamed")
 		for name in WRITES:
+			# A list before Frappe 16.65 and a tuple from it; what matters is
+			# which methods, not the container they come in.
 			methods = frappe.allowed_http_methods_for_whitelisted_func[found[name]]
-			self.assertEqual(methods, ["POST"], name)
+			self.assertEqual(list(methods), ["POST"], name)
 
 	def test_a_method_not_listed_as_a_write_writes_nothing(self):
 		"""A read that starts committing must be moved to WRITES."""

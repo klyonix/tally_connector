@@ -72,64 +72,110 @@ def _month(message) -> str:
 	return UNDATED
 
 
-def split_vouchers(xml: bytes, limit: int = MAX_VOUCHERS_PER_FILE) -> list[dict]:
+def _open(source):
+	"""A byte stream over a voucher file given as bytes or a path."""
+	if isinstance(source, bytes | bytearray):
+		return io.BytesIO(source)
+	# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
+	return open(source, "rb")
+
+
+def _frame(source) -> tuple[bytes, bytes, bytes]:
+	"""The file's own text before its first message, the indent of a
+	message, and its text after the last one."""
+	with _open(source) as fh:
+		head = fh.read(64 * 1024)
+		fh.seek(0, io.SEEK_END)
+		size = fh.tell()
+		fh.seek(max(0, size - 64 * 1024))
+		tail = fh.read()
+	opening = head.find(b"<REQUESTDATA>")
+	closing = tail.rfind(b"</REQUESTDATA>")
+	if opening < 0 or closing < 0:
+		raise ValueError("That is not a Tally voucher import: it has no REQUESTDATA.")
+	start = head.find(b"<TALLYMESSAGE", opening)
+	line = head.rfind(b"\n", 0, start) + 1
+	indent = head[line:start]
+	closing = tail.rfind(b"\n", 0, closing) + 1
+	return head[:line], indent, tail[closing:]
+
+
+def split_vouchers(source, limit: int = MAX_VOUCHERS_PER_FILE) -> list[dict]:
 	"""The voucher file as one file per month, in date order.
 
-	Returns a list of {"period", "part", "records", "first", "last",
-	"content"}. Every message is moved as parsed and every file keeps the
-	original request header, so a voucher reads in Tally exactly as it did in
-	the single file.
-	"""
-	parser = etree.XMLParser(remove_blank_text=False, huge_tree=True)
-	root = etree.fromstring(xml, parser)
-	requestdata = root.find("BODY/IMPORTDATA/REQUESTDATA")
-	if requestdata is None:
-		raise ValueError("That is not a Tally voucher import: it has no REQUESTDATA.")
+	`source` is the file's bytes or its path. Returns a list of {"period",
+	"part", "records", "first", "last", "content"}.
 
-	messages = list(requestdata)
+	Read a message at a time, because a year of vouchers held as one tree is
+	what took an export past a gigabyte. Each message is written into its
+	month's file as the file itself spelled it, under the file's own opening
+	and closing lines, so a month's file is the single file with the other
+	months taken out.
+	"""
+	head, indent, tail = _frame(source)
 	by_month = defaultdict(list)
-	for message in messages:
-		by_month[_month(message)].append(message)
-	for message in messages:
-		requestdata.remove(message)
+	with _open(source) as stream:
+		for _event, message in etree.iterparse(stream, tag="TALLYMESSAGE", huge_tree=True):
+			by_month[_month(message)].append(
+				(_voucher_date(message), etree.tostring(message, with_tail=False))
+			)
+			message.clear()
+			parent = message.getparent()
+			if parent is not None:
+				while message.getprevious() is not None:
+					del parent[0]
 
 	files = []
 	for period in sorted(by_month, key=lambda p: (p == UNDATED, p)):
 		group = by_month[period]
-		parts = [group[i : i + limit] for i in range(0, len(group), limit)] or [[]]
+		parts = [group[i : i + limit] for i in range(0, len(group), limit)]
 		for number, chunk in enumerate(parts, start=1):
-			requestdata[:] = chunk
-			content = etree.tostring(root, xml_declaration=True, encoding="UTF-8", pretty_print=True)
+			dates = sorted(d for d, _text in chunk if d)
+			content = head + b"".join(indent + text + b"\n" for _date, text in chunk) + tail
 			files.append(
 				{
 					"period": period,
 					"part": number if len(parts) > 1 else 0,
 					"records": len(chunk),
-					"first": _first_last(chunk)[0],
-					"last": _first_last(chunk)[1],
+					"first": _iso(dates[0]) if dates else "",
+					"last": _iso(dates[-1]) if dates else "",
 					"content": content,
 				}
 			)
 	return files
 
 
-def _first_last(messages):
-	dates = sorted(
-		(m.find("VOUCHER").findtext("DATE") or "").strip()
-		for m in messages
-		if m.find("VOUCHER") is not None and (m.find("VOUCHER").findtext("DATE") or "").strip()
-	)
-	if not dates:
-		return "", ""
-	return _iso(dates[0]), _iso(dates[-1])
+def _voucher_date(message) -> str:
+	voucher = message.find("VOUCHER")
+	return ((voucher.findtext("DATE") if voucher is not None else "") or "").strip()
 
 
 def _iso(raw):
 	return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}" if len(raw) == 8 and raw.isdigit() else raw
 
 
-def _count(xml: bytes) -> int:
-	return xml.count(b"<TALLYMESSAGE")
+def _count(source) -> int:
+	"""How many records a file carries, read in pieces when it is a path."""
+	if isinstance(source, bytes | bytearray):
+		return source.count(b"<TALLYMESSAGE")
+	tag = b"<TALLYMESSAGE"
+	total, carry = 0, b""
+	with _open(source) as fh:
+		while chunk := fh.read(1 << 20):
+			block = carry + chunk
+			total += block.count(tag)
+			# A tag may straddle two reads. What is carried is one byte shorter
+			# than the tag, so it can complete one but never hold a whole one
+			# to be counted twice.
+			carry = block[-(len(tag) - 1) :]
+	return total
+
+
+def _bytes(source) -> bytes:
+	if isinstance(source, bytes | bytearray):
+		return bytes(source)
+	with _open(source) as fh:
+		return fh.read()
 
 
 def _voucher_name(order, period, part, ext):
@@ -139,8 +185,11 @@ def _voucher_name(order, period, part, ext):
 	return f"{stem}.{ext}"
 
 
-def build(masters: bytes, vouchers: bytes, meta: dict, fmt: str = XML) -> tuple[bytes, dict]:
+def build(masters, vouchers, meta: dict, fmt: str = XML) -> tuple[bytes, dict]:
 	"""The package as zip bytes, and its manifest.
+
+	`masters` and `vouchers` are each the file's bytes or its path. A voucher
+	file given as a path is read a message at a time and never whole.
 
 	`meta` carries what the manifest says about the export: the ERPNext and
 	Tally company, the period, the app version. Nothing in it is read back here.
@@ -155,7 +204,7 @@ def build(masters: bytes, vouchers: bytes, meta: dict, fmt: str = XML) -> tuple[
 			"name": f"01_masters.{ext}",
 			"kind": "masters",
 			"order": 1,
-			"content": masters,
+			"content": _bytes(masters),
 			"records": _count(masters) if fmt != EXCEL else None,
 		}
 	]
@@ -165,7 +214,7 @@ def build(masters: bytes, vouchers: bytes, meta: dict, fmt: str = XML) -> tuple[
 				"name": f"02_vouchers.{ext}",
 				"kind": "vouchers",
 				"order": 2,
-				"content": vouchers,
+				"content": _bytes(vouchers),
 				"records": None,
 			}
 		)

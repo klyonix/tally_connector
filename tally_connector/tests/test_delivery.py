@@ -303,3 +303,26 @@ class TestALostReplyIsReadBack(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+class TestMastersThatNeverLeftAreNotSentOneAtATime(unittest.TestCase):
+	"""Naming refusals is for a batch Tally refused. A batch that never reached
+	Tally has nothing to name, and sending each master alone would wait through
+	the transport's retries once per master."""
+
+	def test_a_batch_that_never_left_stops_the_run(self):
+		from tally_connector.tally import model
+
+		masters = model.Masters()
+		masters.ledgers = [model.Ledger(name=f"Ledger {i}", parent="Sundry Debtors") for i in range(5)]
+		calls = []
+
+		def push(xml, _log=None):
+			calls.append(xml)
+			return _result(reached=False, errors=["Cannot connect to Tally."])
+
+		with patch.object(connection, "push_to_tally", push):
+			summary = connection.push_masters("Demo Traders Pvt Ltd", masters, name_refusals=True)
+		self.assertEqual(len(calls), 1)
+		self.assertFalse(summary["success"])
+		self.assertEqual(summary["stopped_at"], 1)
