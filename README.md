@@ -25,6 +25,8 @@ reports only that line.
 - [Check it after Tally has it](#check-it-after-tally-has-it)
 - [Long exports run in the background](#long-exports-run-in-the-background)
 - [Import from Tally](#import-from-tally)
+- [Move a company from Tally](#move-a-company-from-tally)
+- [Vouchers keyed in Tally](#vouchers-keyed-in-tally)
 - [Sync history](#sync-history)
 - [Settings](#settings)
 - [Who can do what](#who-can-do-what)
@@ -141,6 +143,13 @@ ledgers for them. It sends a batch at a time (250 masters, 200 vouchers) and
 records every voucher Tally takes, so a second push sends only what is new or
 changed.
 
+One push at a time goes into a Tally company. Two at once, the hourly sync and a
+person pressing the button, would each decide the same vouchers are new before
+either had recorded them, and Tally would take both copies. A second push waits
+a few seconds, then stops with *Another push is running* and sends nothing. Once
+it does start, it checks the sync record again and leaves out whatever another
+push recorded while its file was being built.
+
 A push that could not connect, or that Tally was too busy to serve, is tried
 again a few times, because nothing of it can be in Tally. A push Tally received
 and never answered is **not** sent again: a large import that outlasts the wait
@@ -185,6 +194,13 @@ bill reference is one problem to fix, not 465 rows to read:
 
 Where the subject is an ERPNext document, it is a link straight to the record.
 
+**GSTINs are checked too**, because Tally takes a party's GSTIN as given: a
+mistyped character, a PAN in the GSTIN field, lower case, or a number registered
+in a state other than the address's all import cleanly and surface later as an
+invoice the buyer cannot claim. Each is a *Books wrong* finding on the ledger or
+voucher that carries it. The check digit and state codes are the GST network's
+own; whether the number is registered is a question only the GST portal answers.
+
 **Ask Tally** is separate and optional: it asks the destination company what
 voucher types it has and when its books begin. The two checks that need it are
 skipped rather than guessed when Tally is not switched on.
@@ -206,6 +222,7 @@ be open with the company loaded.
 | **Ledger balances** | For every ledger the export touches, did it move in Tally by what the vouchers say? A difference is a voucher missing, posted to another ledger, rounded differently, or keyed in Tally by hand. |
 | **Missing from Tally** | Which documents in the period have no voucher of their number in Tally's Day Book. |
 | **Withdrawn, still in Tally** | Which documents ERPNext has cancelled or amended since Tally received them, for a person to settle in Tally. |
+| **Stock** | Does each stock item hold the same quantity in Tally as in ERPNext on the To date? |
 
 Ledgers are compared by **movement**, not balance: the closing balance at the
 end of the period less the closing balance the day before it begins, or less
@@ -213,6 +230,16 @@ the opening balance when there is no From date. A ledger's opening position
 depends on everything before the export began; its movement over the period
 depends only on the vouchers in it, which are the vouchers this connector
 sends. Anything under a paisa is not a difference; a paisa is.
+
+**Stock** holds each stock item's quantity at the end of the To date in Tally
+against ERPNext's, across every warehouse, matched the way Tally matches names. A
+difference is a movement Tally has not been sent, or stock moved in Tally by hand.
+Values are held to a paisa by size, because the sign Tally gives a closing stock
+value has not been measured.
+
+A ledger kept in a foreign currency is compared in the company's currency.
+Tally writes both figures for it, `-$8500.00 @ ₹ 83/$ = -₹ 705500.00`, and the
+one after the `=` is the one ERPNext's books are in.
 
 ---
 
@@ -254,6 +281,146 @@ Drop a Tally XML file, or choose one.
 
 It creates customers, suppliers, items and UOMs, and writes bank clearance dates
 back onto submitted Payment and Journal Entries.
+
+New customers and suppliers go in the group ERPNext's Selling and Buying
+Settings name, or the first one that is not a group: ERPNext refuses a party in
+a group that has children, such as `All Customer Groups`.
+
+The file can be what Tally writes, UTF-16 with or without its byte order mark,
+or UTF-8, or a zip holding one export. A zip with two exports in it is refused
+rather than guessed between, and the folders a Mac adds to a zip are passed
+over. A file that declares its own entities is refused before it is read: no
+Tally export has one, and it is how a file is built to exhaust a parser.
+
+---
+
+## Move a company from Tally
+
+**Move from Tally** brings a company's books out of Tally into an ERPNext
+company that has nothing in its ledger yet: the chart of accounts, a Customer or
+Supplier for every party, and the balances as on a date, posted as opening
+entries.
+
+Two files from Tally go in. The **masters export** holds the groups, the ledgers
+and their opening balances. The **day book** is optional: with it, the balances
+are carried forward to its last day, which becomes the date they are as on.
+Either can be UTF-16 or UTF-8, or a zip holding it.
+
+1. **Preview** reads both files and the company they are going into, and writes
+   nothing. It says what will be made, where Tally's primary groups land, and
+   everything in the way, each kind of problem once with examples.
+2. **Move the books** checks everything again, refuses if anything still stops
+   it, and runs in the background.
+3. When it finishes, every ledger's balance in ERPNext is held against Tally's,
+   and any that differ are listed.
+
+What it reads the way Tally means it, not the way it is spelt:
+
+- **A group is what it is, whatever it is called.** Sundry Debtors renamed
+  *Customers* is still where the parties are, and Duties & Taxes renamed *GST
+  Dues* is still a tax group. Tally keeps the original name on the group, and
+  that is what is read. A group's place in ERPNext comes from its own nature in
+  Tally, so a group a company invented lands as correctly as one Tally made.
+- **An item invoice balances.** Its sales or purchase ledger is posted inside the
+  stock line, not beside the party and the taxes.
+- **The latest details win.** Tally keeps a party's GST registration and address
+  as dated revisions; the one in force is the one read. A master Tally wrote
+  twice is read once, keeping what either copy filled in.
+- **Cancelled and optional vouchers are left out**, because Tally's own trial
+  balance leaves them out.
+
+What it tidies, saying so in the preview each time:
+
+- A PAN that is not one, such as a TAN in Tally's income tax number field, is
+  left off the party.
+- A GSTIN that fails its check digit is left off, and the party is imported as
+  unregistered. A GSTIN that checks out sets the state on the address, because it
+  is the state the GST network has the party registered in.
+- A state is spelt the way the GST network spells it, and a phone number loses
+  the invisible marks and the leading apostrophe a spreadsheet adds.
+
+What it decides, and why:
+
+- **Only an empty company.** These balances added to somebody else's would be
+  wrong in a way nothing reports.
+- **The year's income and expense become one figure.** A move carries the balance
+  sheet; the result for the period is posted once, to *Profit & Loss A/c*, and
+  the reconciliation checks it there.
+- **A party is a party, not an account.** A ledger under Sundry Debtors becomes a
+  Customer, and its balance a posting to the receivable account with the
+  Customer named, so ERPNext's ageing and statements work.
+- **A difference in Tally's own opening balances is carried, not refused.**
+  Tally allows one and shows it on its balance sheet. It stays in Temporary
+  Opening, and the result says how much, for somebody to clear.
+
+Before it starts, it checks the company: a fiscal year covering the date, the
+date after any freeze on the accounts and no earlier than the day book's last
+day, a Temporary Opening account, receivable and payable accounts, and a customer
+and supplier group that is not a group of groups. One move runs into a company
+at a time.
+
+There is no undo button. The log lists every record the move made, in the
+order it made them, so taking it out again is a list rather than a search.
+
+---
+
+## Vouchers keyed in Tally
+
+ERPNext is the book of record and Tally receives it, but somebody still keys
+vouchers straight into Tally: a receipt taken at the counter, a journal the
+auditor asked for. **From Tally** brings those back into a list where a person
+decides what each becomes. Nothing reaches ERPNext's ledger unseen.
+
+1. **Read from Tally.** The first time, choose the date to bring vouchers back
+   from; vouchers before it are left alone. After that each read asks Tally's
+   change counter first, and reads only the vouchers changed since the last one,
+   which Tally filters itself. A quiet day costs one small request.
+2. **Decide.** Each voucher shows its lines as Tally holds them and what each
+   ledger is in ERPNext. **Make a draft Journal Entry** creates the draft for you
+   to check and submit; **Reject** records why.
+
+What it tells apart:
+
+- **What this connector sent** is known by its number, its GUID or Tally's id
+  for it, from the sync record. Where Tally renumbered it, a voucher of the same
+  date and value as one sent is taken as that one. These are listed as *Sent
+  from ERPNext*, so an edit made to them in Tally shows.
+- **A ledger ERPNext does not have** stops that voucher, named, until the
+  account or party exists in ERPNext and Tally is read again.
+- **Invoices, stock vouchers and voucher types other than Journal, Payment,
+  Receipt and Contra** are listed as *Not supported*, to be entered in ERPNext
+  by hand. A bill reference to an invoice this connector sent becomes a
+  reference to that invoice on the draft.
+- **Changed or cancelled in Tally** after a voucher was approved or sent is
+  flagged for somebody to settle in ERPNext.
+
+**Ledgers and stock items made in Tally come back the same way.** The same read
+asks Tally's master change counter and brings back every ledger and stock item
+created or changed since, and lists each one ERPNext has not got under *Ledgers
+and items*, with what approving makes of it:
+
+| In Tally | Becomes |
+|---|---|
+| A ledger under Sundry Debtors | a Customer, with its GSTIN, PAN, address and contact tidied as on a move |
+| A ledger under Sundry Creditors | a Supplier, the same way |
+| Any other ledger | an Account, under the account of its group's name, or the nearest group above it that ERPNext has |
+| A stock item | an Item, in the item group of its stock group's name, with its unit and HSN code |
+
+Where a ledger belongs is read from Tally's tree of groups by what each group is,
+so a renamed Sundry Debtors still holds the customers. An item whose unit is not
+a UOM in ERPNext, or whose HSN code India Compliance would refuse, is stopped
+with the reason. Approving makes the record with the approver's own permission,
+and every voucher waiting is mapped again straight after, so one stopped for
+want of that ledger is ready without another read. **Check again** does the same
+after something is made in ERPNext by hand.
+
+**An approved voucher does not go back to Tally.** Its draft is put on the sync
+record as already in Tally, the outcome nothing is ever sent for.
+
+A voucher **deleted** in Tally leaves no change to see and is not noticed here.
+Reading takes the roles that run an export; deciding takes the roles that change
+settings, and the draft is made with the approver's own permission on Journal
+Entry.
 
 ---
 

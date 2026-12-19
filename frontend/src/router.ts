@@ -13,6 +13,10 @@ const routes = [
     meta: { title: 'Export to Tally' } },
   { path: '/import', name: 'Import', component: () => import('@/pages/ImportPage.vue'),
     meta: { title: 'Import from Tally' } },
+  { path: '/move', name: 'Move', component: () => import('@/pages/MovePage.vue'),
+    meta: { title: 'Move from Tally' } },
+  { path: '/from-tally', name: 'FromTally', component: () => import('@/pages/FromTally.vue'),
+    meta: { title: 'From Tally' } },
   { path: '/history', name: 'History', component: () => import('@/pages/History.vue'),
     meta: { title: 'Sync History' } },
   { path: '/validation', name: 'Validation', component: () => import('@/pages/Validation.vue'),
@@ -26,7 +30,7 @@ const routes = [
   { path: '/data/:area', name: 'Area', component: () => import('@/pages/AreaDetail.vue'),
     meta: { title: 'Data' } },
   // Anything else goes to the Overview rather than to a blank screen. There is
-  // no useful "not found" in an application of nine pages.
+  // no useful "not found" in an application of eleven pages.
   { path: '/:pathMatch(.*)*', redirect: { name: 'Overview' } },
 ]
 

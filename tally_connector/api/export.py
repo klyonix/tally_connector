@@ -497,15 +497,9 @@ def _attach_package(log_name, tag, masters_path, vouchers_path, company, from_da
 	from tally_connector.tally import package
 
 	try:
-		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
-		with open(masters_path, "rb") as fh:
-			masters = fh.read()
-		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
-		with open(vouchers_path, "rb") as fh:
-			vouchers = fh.read()
 		content, _manifest = package.build(
-			masters,
-			vouchers,
+			masters_path,
+			vouchers_path,
 			{
 				"app_version": __version__,
 				"erpnext_company": company,
@@ -662,12 +656,9 @@ def run_full_export(log_name, from_date, to_date, company, push=False, export_fo
 					# is said rather than implied.
 					verdict = validate(_model_for(from_date, to_date, company))
 				else:
-					verdict = validate(
-						read_export(
-							_read_text(masters_path),
-							_read_text(vouchers_path),
-						)
-					)
+					# Read back from the files a message at a time, not
+					# whole: a year of vouchers as one tree is a gigabyte.
+					verdict = validate(read_export(masters_path, vouchers_path))
 				blocking = [
 					{"check": f.check, "subject": f.subject, "detail": f.detail} for f in verdict.blocking
 				]
@@ -1113,14 +1104,14 @@ def preflight(
 		masters_path = os.path.join(tmp, "m.xml")
 		vouchers_path = os.path.join(tmp, "v.xml")
 		counts = write_full_export(from_date, to_date, company, masters_path, vouchers_path)
-		masters_xml = _read_text(masters_path)
-		vouchers_xml = _read_text(vouchers_path)
+		report = validate(read_export(masters_path, vouchers_path), target_company(ask_tally))
+		# The reader coerces a value it cannot parse so the rest of the file
+		# can still be checked; by then the evidence is gone, so it is
+		# collected here, from the text, one file at a time.
+		malformed = malformed_amounts(_read_text(masters_path))
+		malformed += malformed_amounts(_read_text(vouchers_path))
 
-	report = validate(read_export(masters_xml, vouchers_xml), target_company(ask_tally))
-
-	# The reader coerces a value it cannot parse so the rest of the file can
-	# still be checked; by then the evidence is gone, so it is collected here.
-	for raw in malformed_amounts(masters_xml) + malformed_amounts(vouchers_xml):
+	for raw in malformed:
 		report.add(
 			"aborts",
 			"amount",
@@ -1146,6 +1137,66 @@ def preflight(
 		# certification gives rather than a second opinion beside it.
 		"would_import": certification.ready,
 	}
+
+
+def _stock_on(company, as_of):
+	"""Each stock item's quantity and value in ERPNext at the end of `as_of`, by Tally name.
+
+	The last stock ledger row on or before the date, in each warehouse, holds
+	what that warehouse had after it, a count as well as a movement; the
+	warehouses are summed, because Tally's own figure for an item is across
+	every location.
+	"""
+	from decimal import Decimal
+
+	from frappe.utils import flt
+
+	from tally_connector.tally.extract.naming import stock_item_name
+
+	rows = frappe.get_all(
+		"Stock Ledger Entry",
+		filters={"company": company, "is_cancelled": 0, "posting_date": ["<=", as_of]},
+		fields=["item_code", "warehouse", "qty_after_transaction", "stock_value"],
+		order_by="item_code asc, warehouse asc, posting_datetime desc, creation desc",
+		limit_page_length=0,
+	)
+	last = {}
+	for row in rows:
+		last.setdefault((row.item_code, row.warehouse), row)
+	out = {}
+	for (item, _warehouse), row in last.items():
+		name = stock_item_name(item)
+		quantity, value = out.get(name, (Decimal("0"), Decimal("0")))
+		out[name] = (
+			quantity + Decimal(str(flt(row.qty_after_transaction))),
+			value + Decimal(str(flt(row.stock_value, 2))),
+		)
+	return out
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def reconcile_stock(to_date: str | None = None, company: str | None = None):
+	"""Each stock item's quantity on a date, in Tally against ERPNext. Read-only on both sides.
+
+	Quantities carry the comparison; values are held to a paisa by size, since
+	the sign Tally gives a closing stock value has not been measured.
+	"""
+	_require(EXPORT_ROLES)
+	from frappe.utils import getdate
+
+	from tally_connector.tally.reconcile import compare_stock
+
+	company = _resolve_company(company)
+	as_of = getdate(to_date or today())
+	tally = TallyConnector().stock_balances(as_of)
+	if tally is None:
+		return {
+			"success": False,
+			"company": company,
+			"error": "Tally did not answer with its stock, so nothing is compared on a guess.",
+		}
+	result = compare_stock(_stock_on(company, as_of), tally)
+	return {"success": True, "company": company, "to_date": str(as_of), **result.to_dict()}
 
 
 @frappe.whitelist(methods=["GET", "POST"])

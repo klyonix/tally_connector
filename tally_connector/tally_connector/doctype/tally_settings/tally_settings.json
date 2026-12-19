@@ -55,7 +55,11 @@
   "enable_auto_sync",
   "auto_sync_interval",
   "cb4",
-  "bank_recon_master"
+  "bank_recon_master",
+  "inbox_from_date",
+  "inbox_checkpoint",
+  "inbox_checkpoint_company",
+  "inbox_master_checkpoint"
  ],
  "fields": [
   {
@@ -387,12 +391,39 @@
    "fieldtype": "Select",
    "label": "Bank Reconciliation Master",
    "options": "ERPNext\nTally"
+  },
+  {
+   "fieldname": "inbox_from_date",
+   "fieldtype": "Date",
+   "label": "Bring Tally's vouchers back from",
+   "description": "Vouchers dated on or after this day are read back from Tally into the review list. Vouchers before it are left alone."
+  },
+  {
+   "fieldname": "inbox_checkpoint",
+   "fieldtype": "Int",
+   "label": "Last Change Read",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "inbox_checkpoint_company",
+   "fieldtype": "Data",
+   "label": "Last Change Read For",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "inbox_master_checkpoint",
+   "fieldtype": "Int",
+   "label": "Last Master Change Read",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "issingle": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-23 18:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

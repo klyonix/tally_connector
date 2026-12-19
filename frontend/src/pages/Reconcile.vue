@@ -142,6 +142,61 @@
 					<DocumentList v-else :rows="withdrawn.data.rows" with-reason />
 				</template>
 			</section>
+
+			<section class="mt-6">
+				<h2 class="mb-1 text-base-semibold text-ink-gray-8">Stock</h2>
+				<p class="mb-2 text-p-sm text-ink-gray-6">
+					Each stock item's quantity at the end of {{ app.toDate || 'today' }}, in Tally
+					against ERPNext, across every warehouse. A difference is a movement Tally has
+					not been sent, or stock moved in Tally by hand. Values are compared by size.
+				</p>
+				<ErrorMessage v-if="stock.error" :message="stock.error" />
+				<p
+					v-else-if="stock.data && !stock.data.rows.length"
+					class="rounded-4 border border-outline-green-3 bg-surface-green-1 p-3 text-p-sm text-ink-green-8"
+				>
+					All {{ formatNumber(stock.data.matched) }} items hold the same quantity in both.
+				</p>
+				<div
+					v-else-if="stock.data"
+					class="overflow-x-auto rounded-4 border border-outline-gray-2"
+				>
+					<table class="w-full text-p-sm">
+						<thead
+							class="bg-surface-gray-1 text-left text-p-xs uppercase tracking-wide text-ink-gray-5"
+						>
+							<tr>
+								<th class="px-3 py-2 font-medium">Item</th>
+								<th class="px-3 py-2 text-right font-medium">ERPNext</th>
+								<th class="px-3 py-2 text-right font-medium">Tally</th>
+								<th class="px-3 py-2 text-right font-medium">Difference</th>
+							</tr>
+						</thead>
+						<tbody>
+							<tr
+								v-for="row in stock.data.rows"
+								:key="row.item"
+								class="border-t border-outline-gray-1"
+							>
+								<td class="px-3 py-1.5 text-ink-gray-8">{{ row.item }}</td>
+								<td class="kx-nums px-3 py-1.5 text-right text-ink-gray-7">
+									{{ quantity(row.erpnext_quantity) }}
+								</td>
+								<td class="kx-nums px-3 py-1.5 text-right text-ink-gray-7">
+									{{
+										row.in_tally ? quantity(row.tally_quantity) : 'Not in Tally'
+									}}
+								</td>
+								<td
+									class="kx-nums px-3 py-1.5 text-right font-medium text-ink-red-6"
+								>
+									{{ row.in_tally ? quantity(row.quantity_difference) : '-' }}
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+			</section>
 		</template>
 
 		<EmptyState
@@ -173,6 +228,7 @@ type Part = { data: any; error: string }
 const balances = reactive<Part>({ data: null, error: '' })
 const missing = reactive<Part>({ data: null, error: '' })
 const withdrawn = reactive<Part>({ data: null, error: '' })
+const stock = reactive<Part>({ data: null, error: '' })
 const running = ref(false)
 const ran = ref(false)
 
@@ -211,6 +267,13 @@ function drcr(value: string | null) {
 	return `${text} ${n < 0 ? 'Dr' : 'Cr'}`
 }
 
+/** A quantity with its sign, to three places, the way a stock summary shows one. */
+function quantity(value: string | null) {
+	const n = Number(value)
+	if (value === null || value === undefined || Number.isNaN(n)) return '-'
+	return n.toLocaleString('en-IN', { maximumFractionDigits: 3 })
+}
+
 async function load(part: Part, method: string, args: any) {
 	part.data = null
 	part.error = ''
@@ -231,6 +294,10 @@ async function run() {
 			load(balances, 'tally_connector.api.export.reconcile_balances', args),
 			load(missing, 'tally_connector.api.export.verify_in_tally', args),
 			load(withdrawn, 'tally_connector.api.export.stale_in_tally', { company: app.company }),
+			load(stock, 'tally_connector.api.export.reconcile_stock', {
+				company: app.company,
+				to_date: app.toDate,
+			}),
 		])
 		ran.value = true
 	} finally {

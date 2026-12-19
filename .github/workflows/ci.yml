@@ -108,7 +108,9 @@ jobs:
             tally_connector.tests.test_master_batching tally_connector.tests.test_round_trip \
             tally_connector.tests.test_rounding tally_connector.tests.test_delivery \
             tally_connector.tests.test_package tally_connector.tests.test_results \
-            tally_connector.tests.test_reconcile
+            tally_connector.tests.test_streaming tally_connector.tests.test_gstin \
+            tally_connector.tests.test_stream tally_connector.tests.test_move_plan \
+            tally_connector.tests.test_reconcile tally_connector.tests.test_amounts
 
       - name: Run Tests
         working-directory: /home/runner/frappe-bench
