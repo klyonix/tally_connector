@@ -146,9 +146,9 @@
 			<section class="mt-6">
 				<h2 class="mb-1 text-base-semibold text-ink-gray-8">Stock</h2>
 				<p class="mb-2 text-p-sm text-ink-gray-6">
-					Each stock item's quantity at the end of {{ app.toDate || 'today' }}, in Tally against
-					ERPNext, across every warehouse. A difference is a movement Tally has not been sent, or
-					stock moved in Tally by hand. Values are compared by size.
+					Each stock item's quantity at the end of {{ app.toDate || 'today' }}, in Tally
+					against ERPNext, across every warehouse. A difference is a movement Tally has
+					not been sent, or stock moved in Tally by hand. Values are compared by size.
 				</p>
 				<ErrorMessage v-if="stock.error" :message="stock.error" />
 				<p
@@ -183,9 +183,13 @@
 									{{ quantity(row.erpnext_quantity) }}
 								</td>
 								<td class="kx-nums px-3 py-1.5 text-right text-ink-gray-7">
-									{{ row.in_tally ? quantity(row.tally_quantity) : 'Not in Tally' }}
+									{{
+										row.in_tally ? quantity(row.tally_quantity) : 'Not in Tally'
+									}}
 								</td>
-								<td class="kx-nums px-3 py-1.5 text-right font-medium text-ink-red-6">
+								<td
+									class="kx-nums px-3 py-1.5 text-right font-medium text-ink-red-6"
+								>
 									{{ row.in_tally ? quantity(row.quantity_difference) : '-' }}
 								</td>
 							</tr>
