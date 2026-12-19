@@ -3,9 +3,10 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "weekly"
-    # One pull request a week for every action, titled as a conventional
-    # commit ("chore(deps): ..."), so it passes the commit check as it is.
+      interval: "monthly"
+    # One pull request a month for every action together, titled as a
+    # conventional commit ("chore(deps): ..."), so it passes the commit check
+    # as it is. Monthly rather than weekly: each one runs the whole CI.
     commit-message:
       prefix: "chore"
       include: "scope"
