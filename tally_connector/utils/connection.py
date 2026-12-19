@@ -10,6 +10,7 @@ import hashlib
 import re
 import time
 from contextlib import ExitStack, contextmanager
+from xml.sax.saxutils import escape
 
 import frappe
 import requests
@@ -446,6 +447,76 @@ class TallyConnector:
 				}
 			)
 		return out
+
+	def voucher_mark(self):
+		"""The company's voucher change counter, or None when Tally did not say.
+
+		Tally moves it on every voucher created, altered or cancelled, and it
+		never goes back, so an unmoved counter means nothing has changed and
+		nothing need be read. Read off the company of our name when Tally has
+		several loaded.
+		"""
+		ok, response = self._post_xml(
+			self._collection("KXMarks", "Company", ["Name", "AltVchId"]), timeout=self.probe_timeout
+		)
+		if not ok or "<LINEERROR>" in (response or ""):
+			return None
+		try:
+			from lxml import etree
+
+			root = etree.fromstring(response.encode("utf-8"), etree.XMLParser(recover=True))
+		except Exception:
+			return None
+		if root is None:
+			return None
+		wanted = (self.company or "").strip().casefold()
+		companies = list(root.iter("COMPANY"))
+		for company in companies:
+			name = (company.get("NAME") or company.findtext("NAME") or "").strip().casefold()
+			if name == wanted or len(companies) == 1:
+				raw = (company.findtext("ALTVCHID") or "").strip()
+				return int(raw) if raw.isdigit() else None
+		return None
+
+	def vouchers_changed(self, since, from_date, to_date):
+		"""Every voucher in the period whose change counter is past `since`, as Tally writes them.
+
+		Tally filters on the counter itself, so a read after a quiet day is
+		the few vouchers that changed rather than the whole book. Each comes
+		with every ledger line in full, because the narrower fetch of a line's
+		bill references was measured losing them. Returns the answer's bytes
+		for `tally.books.iter_vouchers` to read, or None when Tally did not
+		answer with a collection, which is never read as nothing having
+		changed.
+		"""
+
+		def stamp(value):
+			return str(value).replace("-", "")
+
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KXChangedVouchers</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVFROMDATE TYPE="Date">{stamp(from_date)}</SVFROMDATE>
+<SVTODATE TYPE="Date">{stamp(to_date)}</SVTODATE>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE>
+<COLLECTION NAME="KXChangedVouchers" ISMODIFY="No">
+<TYPE>Voucher</TYPE>
+<FETCH>Date,VoucherTypeName,VoucherNumber,Guid,MasterId,AlterId,RemoteId,Narration,PartyLedgerName,Reference,ReferenceDate,IsCancelled,IsOptional,IsInvoice,AllLedgerEntries.*</FETCH>
+<FILTERS>KXChangedSince</FILTERS>
+</COLLECTION>
+<SYSTEM TYPE="Formulae" NAME="KXChangedSince">$AlterID &gt; {int(since or 0)}</SYSTEM>
+</TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok or not body or "<LINEERROR>" in body or "<COLLECTION" not in body.upper():
+			return None
+		# The answer is text already; a declaration naming another encoding
+		# would make the reader decode it a second time.
+		body = re.sub(r"^\s*<\?xml[^>]*\?>", "", body)
+		return body.encode("utf-8")
 
 	def voucher_types(self):
 		"""Names of the voucher types the target company has."""

@@ -25,6 +25,7 @@ reports only that line.
 - [Long exports run in the background](#long-exports-run-in-the-background)
 - [Import from Tally](#import-from-tally)
 - [Move a company from Tally](#move-a-company-from-tally)
+- [Vouchers keyed in Tally](#vouchers-keyed-in-tally)
 - [Sync history](#sync-history)
 - [Settings](#settings)
 - [Who can do what](#who-can-do-what)
@@ -327,6 +328,46 @@ at a time.
 
 There is no undo button. The log lists every record the move made, in the
 order it made them, so taking it out again is a list rather than a search.
+
+---
+
+## Vouchers keyed in Tally
+
+ERPNext is the book of record and Tally receives it, but somebody still keys
+vouchers straight into Tally: a receipt taken at the counter, a journal the
+auditor asked for. **From Tally** brings those back into a list where a person
+decides what each becomes. Nothing reaches ERPNext's ledger unseen.
+
+1. **Read from Tally.** The first time, choose the date to bring vouchers back
+   from; vouchers before it are left alone. After that each read asks Tally's
+   change counter first, and reads only the vouchers changed since the last one,
+   which Tally filters itself. A quiet day costs one small request.
+2. **Decide.** Each voucher shows its lines as Tally holds them and what each
+   ledger is in ERPNext. **Make a draft Journal Entry** creates the draft for you
+   to check and submit; **Reject** records why.
+
+What it tells apart:
+
+- **What this connector sent** is known by its number, its GUID or Tally's id
+  for it, from the sync record. Where Tally renumbered it, a voucher of the same
+  date and value as one sent is taken as that one. These are listed as *Sent
+  from ERPNext*, so an edit made to them in Tally shows.
+- **A ledger ERPNext does not have** stops that voucher, named, until the
+  account or party exists in ERPNext and Tally is read again.
+- **Invoices, stock vouchers and voucher types other than Journal, Payment,
+  Receipt and Contra** are listed as *Not supported*, to be entered in ERPNext
+  by hand. A bill reference to an invoice this connector sent becomes a
+  reference to that invoice on the draft.
+- **Changed or cancelled in Tally** after a voucher was approved or sent is
+  flagged for somebody to settle in ERPNext.
+
+**An approved voucher does not go back to Tally.** Its draft is put on the sync
+record as already in Tally, the outcome nothing is ever sent for.
+
+A voucher **deleted** in Tally leaves no change to see and is not noticed here.
+Reading takes the roles that run an export; deciding takes the roles that change
+settings, and the draft is made with the approver's own permission on Journal
+Entry.
 
 ---
 

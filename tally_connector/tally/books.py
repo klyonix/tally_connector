@@ -69,6 +69,13 @@ def _amount(raw) -> Decimal:
 		return Decimal("0")
 
 
+def _int(raw) -> int:
+	try:
+		return int((raw or "0").strip() or 0)
+	except ValueError:
+		return 0
+
+
 def _date(raw):
 	raw = (raw or "").strip()
 	try:
@@ -168,6 +175,16 @@ class TallyVoucher:
 	is_invoice: bool = False
 	postings: list[TallyPosting] = field(default_factory=list)
 	items: list[TallyItemLine] = field(default_factory=list)
+	# Tally's own identity for the voucher: the master id never changes, the
+	# alter id moves on every change, and the remote id is whatever the
+	# voucher was imported with.
+	master_id: str = ""
+	alter_id: int = 0
+	remote_id: str = ""
+	cancelled: bool = False
+	optional: bool = False
+	# Stock lines anywhere on it, in whichever list Tally put them.
+	has_stock: bool = False
 
 	def total(self) -> Decimal:
 		return sum((p.amount for p in self.postings), Decimal("0"))
@@ -379,6 +396,7 @@ def iter_vouchers(source, skip_unposted=True):
 	for el in iter_elements(stream, ("VOUCHER",)):
 		if skip_unposted and (_yes(el, "ISCANCELLED") or _yes(el, "ISOPTIONAL") or _yes(el, "ISDELETED")):
 			continue
+		items = _items(el)
 		yield TallyVoucher(
 			guid=_text(el, "GUID") or (el.get("REMOTEID") or ""),
 			kind=(el.get("VCHTYPE") or _text(el, "VOUCHERTYPENAME")).strip(),
@@ -390,7 +408,16 @@ def iter_vouchers(source, skip_unposted=True):
 			party=_text(el, "PARTYLEDGERNAME") or _text(el, "PARTYNAME"),
 			is_invoice=_yes(el, "ISINVOICE"),
 			postings=_postings(el),
-			items=_items(el),
+			items=items,
+			master_id=_text(el, "MASTERID"),
+			alter_id=_int(_text(el, "ALTERID")),
+			remote_id=(el.get("REMOTEID") or _text(el, "REMOTEID")),
+			cancelled=_yes(el, "ISCANCELLED"),
+			optional=_yes(el, "ISOPTIONAL"),
+			# On a voucher Tally reads back through a collection, an invoice's
+			# goods sit under the ledger they post to rather than in a list of
+			# their own.
+			has_stock=bool(items) or next(el.iter("INVENTORYALLOCATIONS.LIST"), None) is not None,
 		)
 	# The caller may want to know what was cleaned out of the file it just read.
 	iter_vouchers.last_removed = stream.removed
