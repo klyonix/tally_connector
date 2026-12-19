@@ -436,7 +436,9 @@ def write_full_export(
 		with_guid, no_cost_centres = send_guid(settings), ledgers_refusing_cost_centres()
 		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
 		with open(vouchers_path, "w", encoding="utf-8") as fh:
-			fh.write(render_vouchers(export.company, vouchers, action, with_guid, no_cost_centres))
+			# Written a voucher at a time: the whole tree of a large export is
+			# what took it past a gigabyte.
+			render_vouchers(export.company, vouchers, action, with_guid, no_cost_centres, out=fh)
 		if parts is not None:
 			parts.update(
 				tally_company=export.company,
@@ -451,7 +453,7 @@ def write_full_export(
 			)
 		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
 		with open(masters_path, "w", encoding="utf-8") as fh:
-			fh.write(render_masters(export.company, export.masters, duplicates, resolution))
+			render_masters(export.company, export.masters, duplicates, resolution, out=fh)
 		counts = _counts(export)
 		counts["vouchers_already_sent"] = len(skipped)
 		if resolution is not None:

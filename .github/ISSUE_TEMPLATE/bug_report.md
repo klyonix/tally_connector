@@ -1,7 +1,7 @@
 ---
 name: Bug report
 about: Something in Tally Connector does not work as it should
-labels: bug
+labels: bug, needs-triage
 ---
 
 <!--
