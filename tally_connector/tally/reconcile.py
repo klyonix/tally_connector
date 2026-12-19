@@ -172,3 +172,125 @@ def compare(
 
 	result.rows.sort(key=lambda r: (r.in_tally, -abs(r.difference or ZERO), r.ledger))
 	return result
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Stock
+# ─────────────────────────────────────────────────────────────────────────────
+
+_QUANTITY = re.compile(r"^\s*(-?\s*[0-9][0-9,]*(?:\.[0-9]+)?)")
+QUANTITY_TOLERANCE = Decimal("0.001")
+
+
+def parse_quantity(raw) -> Decimal | None:
+	"""A quantity as Tally writes it, ` 55.000 Kgs` or `-50.000 Kgs`; the unit is dropped.
+
+	Blank is nought. An item with an alternate unit reads ` 30 Nos =  3 Box`,
+	and the first figure is the one in its base unit.
+	"""
+	text = (raw or "").strip()
+	if not text:
+		return Decimal("0")
+	match = _QUANTITY.match(text)
+	if not match:
+		return None
+	try:
+		return Decimal(match.group(1).replace(",", "").replace(" ", ""))
+	except InvalidOperation:
+		return None
+
+
+def parse_stock(xml: str) -> dict[str, dict] | None:
+	"""{stock item name: {"quantity", "value"}} from Tally's stock item collection.
+
+	None when the answer is not a collection, never read as a company with no
+	stock. The value is kept as Tally gives it; its sign on a closing value
+	has not been measured, so it is compared by size.
+	"""
+	if not xml or "<LINEERROR>" in xml:
+		return None
+	try:
+		root = etree.fromstring(xml.encode("utf-8"), etree.XMLParser(recover=True, huge_tree=True))
+	except etree.XMLSyntaxError:
+		return None
+	if root is None or next(root.iter("COLLECTION"), None) is None:
+		return None
+	out = {}
+	for el in root.iter("STOCKITEM"):
+		name = (el.get("NAME") or el.findtext("NAME") or "").strip()
+		if not name:
+			continue
+		quantity = parse_quantity(el.findtext("CLOSINGBALANCE"))
+		value = parse_amount(el.findtext("CLOSINGVALUE"))
+		if quantity is None or value is None:
+			return None
+		out[name] = {"quantity": quantity, "value": value}
+	return out
+
+
+@dataclass
+class StockRow:
+	item: str
+	erpnext_quantity: Decimal
+	tally_quantity: Decimal | None
+	erpnext_value: Decimal
+	tally_value: Decimal | None
+
+	@property
+	def in_tally(self) -> bool:
+		return self.tally_quantity is not None
+
+	def to_dict(self) -> dict:
+		def text(value):
+			return None if value is None else str(value)
+
+		return {
+			"item": self.item,
+			"erpnext_quantity": text(self.erpnext_quantity),
+			"tally_quantity": text(self.tally_quantity),
+			"quantity_difference": text(
+				None if self.tally_quantity is None else self.tally_quantity - self.erpnext_quantity
+			),
+			"erpnext_value": text(self.erpnext_value),
+			"tally_value": text(self.tally_value),
+			"in_tally": self.in_tally,
+		}
+
+
+@dataclass
+class StockResult:
+	matched: int = 0
+	rows: list[StockRow] = field(default_factory=list)
+
+	def to_dict(self) -> dict:
+		return {
+			"matched": self.matched,
+			"differ": sum(1 for r in self.rows if r.in_tally),
+			"missing_in_tally": sum(1 for r in self.rows if not r.in_tally),
+			"rows": [r.to_dict() for r in self.rows],
+		}
+
+
+def compare_stock(erpnext: dict, tally: dict) -> StockResult:
+	"""Each item's quantity on the date, ERPNext against Tally, matched the way Tally matches names.
+
+	An item agrees when its quantity agrees to a thousandth and its value to a
+	paisa, by size. One ERPNext holds and Tally has never heard of is missing;
+	one both hold at nothing is not listed.
+	"""
+	by_key = {tally_key(name): figures for name, figures in tally.items()}
+	result = StockResult()
+	for name, (quantity, value) in sorted(erpnext.items()):
+		figures = by_key.get(tally_key(name))
+		if figures is None:
+			if quantity:
+				result.rows.append(StockRow(name, quantity, None, value, None))
+			continue
+		same_quantity = abs(figures["quantity"] - quantity) < QUANTITY_TOLERANCE
+		same_value = abs(abs(figures["value"]) - abs(value)) < TOLERANCE
+		if same_quantity and same_value:
+			result.matched += 1
+			continue
+		result.rows.append(StockRow(name, quantity, figures["quantity"], value, figures["value"]))
+	result.rows.sort(key=lambda r: (r.in_tally, -abs((r.tally_quantity or 0) - r.erpnext_quantity)))
+	return result
