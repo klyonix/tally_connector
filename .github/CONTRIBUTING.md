@@ -1,7 +1,18 @@
 # Contributing to Tally Connector
 
 Thank you for helping. Bug reports, feature requests and pull requests are all
-welcome.
+welcome, from anyone. Everyone taking part agrees to the
+[Code of Conduct](../CODE_OF_CONDUCT.md).
+
+## Before you start
+
+- **A fix or a small improvement:** open the pull request directly.
+- **A new feature, or a change to how the connector talks to Tally:** open an
+  issue first and say what you have in mind. A maintainer will say whether it
+  fits before you spend time on it. Tally's import has no undo, so changes to
+  what is sent are reviewed with care.
+- Issues labelled `good first issue` are small and well understood, and a good
+  place to begin.
 
 ## Issues
 
@@ -28,6 +39,39 @@ Every change reaches `develop` through a pull request, one feature or fix each.
 5. Use demo data only: the fixtures' `Demo Traders Pvt Ltd`, `Acme Industries`,
    `Widget` and the like. Never a real company's names, figures or documents.
 6. CI must pass: the server tests on a fresh site, and the linters.
+
+## How a pull request is reviewed
+
+1. **Open it as a draft while you work.** CI does not run on a draft, so pushes
+   while you are still working cost nothing. Mark it *Ready for review* when it is.
+2. **Push when it is ready, not after every commit.** Each push to a ready pull
+   request runs the whole server suite. Gather your fixes and push once.
+3. **Your first pull request waits for a maintainer to approve its CI run.**
+   That is GitHub's protection for public repositories, not a judgement on the
+   change. A pull request that changes only documentation or templates skips
+   the server suite.
+4. **A maintainer reviews every pull request** (see [CODEOWNERS](CODEOWNERS))
+   and may ask for changes. Please answer review comments by pushing fixes, not
+   by closing and reopening. Conversations must be resolved before merging.
+5. **The maintainer merges.** Pull requests are squash-merged into `develop`, and
+   releases are cut from `develop` with notes written by hand.
+
+A pull request with no activity from its author for 30 days after a review may
+be closed. It can always be reopened.
+
+## Moderation
+
+The maintainers listed in [CODEOWNERS](CODEOWNERS) moderate this repository.
+They triage new issues (each starts labelled `needs-triage`), review pull
+requests, and act on the Code of Conduct.
+
+Moderators may edit or hide a comment, lock a conversation, close an off-topic,
+duplicate or spam issue or pull request, or block an account that keeps
+breaking the Code of Conduct. Anything posting real company data is edited or
+removed straight away, because this repository is public.
+
+To raise a conduct problem privately, use the contact in the
+[Code of Conduct](../CODE_OF_CONDUCT.md) rather than an issue.
 
 ## Development setup
 
