@@ -329,6 +329,26 @@ Voucher, because Tally closes its own year. The export is checked against that
 ledger, not against what was sent, which is what catches a document type nothing
 reads.
 
+**Stock moves in Tally as it moves in ERPNext** with *Send stock movements* on
+in Tally Settings. Off by default. Stock Entries and Stock Reconciliations go as
+**Stock Journals**: what left each warehouse on the out side, what arrived on
+the in side, and a count as the difference it made against the books. A Stock
+Journal posts to no ledger, so the money of these documents still travels on the
+journals above and every ledger stays exact. It is the one inventory voucher
+whose shape has been measured on a live TallyPrime.
+
+Purchase Receipts and Delivery Notes are not sent as notes. Their stock moves in
+Tally with the invoice that bills them, which carries its items; sending the note
+too would move it twice unless Tally ties the invoice to the note by a tracking
+number, and that import has not been tried on a live Tally. A receipt or a
+delivery not yet invoiced is therefore not in Tally's stock yet.
+
+With godowns off every warehouse is Tally's one location, so a transfer between
+two warehouses moves nothing and is not sent. Batches are not sent yet. An
+accounting-only company, with *Send item detail on vouchers* off, gets no Stock
+Journals at all. The Excel package leaves them out, because Tally's accounting
+voucher template has no columns for them.
+
 **Rounding follows ERPNext.** Where rounding is on, the party is posted the
 *rounded* total and the difference goes to Round Off - the same entry ERPNext
 made, so a receipt clears the bill exactly.

@@ -18,6 +18,7 @@
   "voucher_import_action",
   "send_voucher_guid",
   "send_voucher_inventory",
+  "send_stock_movements",
   "per_record_results",
   "export_from_date",
   "cb2",
@@ -41,6 +42,7 @@
   "contra_voucher_type",
   "credit_note_voucher_type",
   "debit_note_voucher_type",
+  "stock_journal_voucher_type",
   "sales_ledger",
   "purchase_ledger",
   "tds_deductible_ledger",
@@ -154,6 +156,13 @@
    "fieldname": "send_voucher_inventory",
    "fieldtype": "Check",
    "label": "Send item detail on vouchers"
+  },
+  {
+   "fieldname": "send_stock_movements",
+   "fieldtype": "Check",
+   "label": "Send stock movements",
+   "default": "0",
+   "description": "Send Stock Entries and Stock Reconciliations as Stock Journals carrying their quantities, so Tally's stock summary moves with ERPNext's. Their money is sent as journals either way, and receipts and deliveries move stock in Tally with their invoices."
   },
   {
    "default": "0",
@@ -298,6 +307,13 @@
    "label": "Debit Note Voucher Type"
   },
   {
+   "fieldname": "stock_journal_voucher_type",
+   "fieldtype": "Data",
+   "label": "Stock Journal Voucher Type",
+   "default": "Stock Journal",
+   "depends_on": "send_stock_movements"
+  },
+  {
    "default": "Sales",
    "fieldname": "sales_ledger",
    "fieldtype": "Data",
@@ -392,7 +408,7 @@
  "issingle": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-23 18:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

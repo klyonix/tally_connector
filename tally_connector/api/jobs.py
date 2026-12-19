@@ -64,6 +64,7 @@ EXPORT_STAGES = (
 	"Processing Journals",
 	"Processing Bank Lines",
 	"Processing Other Documents",
+	"Processing Stock Movements",
 	"Generating Masters",
 	"Generating XML",
 	"Sending to Tally",
