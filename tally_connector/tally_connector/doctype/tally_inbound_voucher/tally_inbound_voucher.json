@@ -17,6 +17,7 @@
   "company",
   "tally_company",
   "reference",
+  "reference_date",
   "narration",
   "identity_section",
   "guid",
@@ -34,7 +35,8 @@
   "decided_on",
   "reason",
   "lines_section",
-  "lines"
+  "lines",
+  "items"
  ],
  "fields": [
   {
@@ -104,6 +106,12 @@
    "fieldname": "reference",
    "fieldtype": "Data",
    "label": "Reference",
+   "read_only": 1
+  },
+  {
+   "fieldname": "reference_date",
+   "fieldtype": "Date",
+   "label": "Reference Date",
    "read_only": 1
   },
   {
@@ -215,11 +223,19 @@
    "options": "JSON",
    "read_only": 1,
    "description": "Each ledger line as Tally holds it, with the ERPNext account or party it maps to."
+  },
+  {
+   "fieldname": "items",
+   "fieldtype": "Code",
+   "label": "Items",
+   "options": "JSON",
+   "read_only": 1,
+   "description": "Each stock line as Tally holds it, with the ERPNext item, unit and account it maps to."
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-19 12:00:00.000000",
+ "modified": "2026-12-19 23:51:02.097098",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Inbound Voucher",

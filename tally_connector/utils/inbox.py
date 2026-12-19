@@ -1,6 +1,12 @@
 """
 Vouchers entered in Tally, brought back to ERPNext through a person.
 
+A journal, payment, receipt or contra becomes a draft Journal Entry. A sales
+or purchase voucher with stock items becomes a draft Sales or Purchase
+Invoice with those items, its ledger lines left over becoming its taxes and
+charges. ERPNext works the invoice out itself, and the draft is kept only when
+its total is Tally's to the paisa.
+
 ERPNext is the book of record and Tally receives it. Somebody still keys
 vouchers into Tally - a receipt taken at the counter, a journal the auditor
 asked for - and those never reached ERPNext. This reads them back into a list
@@ -60,6 +66,13 @@ ACCOUNTING_KINDS = {
 	"contra": ("contra_voucher_type", "Contra"),
 }
 
+# The kinds that become an invoice, the same way.
+INVOICE_KINDS = {
+	"sales": ("sales_voucher_type", "Sales"),
+	"purchase": ("purchase_voucher_type", "Purchase"),
+}
+MAKES = {"sales": "Sales Invoice", "purchase": "Purchase Invoice"}
+
 # How far past today a read looks, so a voucher dated ahead is still read.
 AHEAD_DAYS = 366
 
@@ -69,9 +82,9 @@ def _settings():
 
 
 def _role_of(kind, settings):
-	"""journal, payment, receipt or contra for a Tally voucher type; None for anything else."""
+	"""journal, payment, receipt, contra, sales or purchase for a Tally voucher type; None for anything else."""
 	key = tally_key(kind)
-	for role, (field, default) in ACCOUNTING_KINDS.items():
+	for role, (field, default) in {**ACCOUNTING_KINDS, **INVOICE_KINDS}.items():
 		if key in {tally_key(settings.get(field) or default), tally_key(default)}:
 			return role
 	return None
@@ -177,6 +190,204 @@ def map_lines(voucher, mapping, company):
 	if voucher.total() != 0:
 		problems.append(_("Its lines total {0} rather than nought.").format(voucher.total()))
 	return lines, problems
+
+
+def item_map():
+	"""Each stock item name Tally may use, by Tally's way of comparing names, to the ERPNext Item.
+
+	The name the export gives an item comes first; an item's own code second,
+	which is the name an item made from this list's own masters carries.
+	"""
+	from tally_connector.tally.extract.naming import stock_item_name
+
+	rows = frappe.get_all("Item", fields=["name", "item_name", "stock_uom", "disabled"], limit_page_length=0)
+	out = {}
+	for row in rows:
+		out[tally_key(stock_item_name(row.name, row.item_name))] = row
+	for row in rows:
+		out.setdefault(tally_key(row.name), row)
+	return out
+
+
+def _conversion(item_code, uom, stock_uom):
+	"""How many of the item's stock unit one `uom` is, or None where ERPNext does not say."""
+	if uom == stock_uom:
+		return Decimal("1")
+	factor = frappe.db.get_value(
+		"UOM Conversion Detail", {"parent": item_code, "parenttype": "Item", "uom": uom}, "conversion_factor"
+	)
+	return Decimal(str(factor)) if factor else None
+
+
+def _money(value):
+	return Decimal(value).quantize(Decimal("0.01"))
+
+
+def map_invoice(voucher, mapping, company, role):
+	"""The invoice a sales or purchase voucher becomes, and what stops it; (plan, problems).
+
+	The items come from its stock lines. Its ledger lines, less the party and
+	less what the stock lines put on the sales or purchase ledger, are its
+	taxes and charges: a tax account by its rate on the net total, which is
+	how GST must be written in ERPNext, anything else by its amount, and the
+	company's round-off account as the rounding. Amounts in the plan are the
+	invoice's own way round, so a sale and a purchase both read positive.
+	"""
+	from tally_connector.utils.inbox_masters import _uom_for
+
+	party_type = "Customer" if role == "sales" else "Supplier"
+	# Tally's sign of what a sale earns and a purchase costs: credit, debit.
+	sign = Decimal(1) if role == "sales" else Decimal(-1)
+	problems = []
+
+	parties = {}
+	totals = {}
+	for posting in voucher.postings:
+		key = tally_key(posting.ledger)
+		found = mapping.get(key) or {}
+		if found.get("party"):
+			parties.setdefault((found["party_type"], found["party"]), Decimal(0))
+			parties[(found["party_type"], found["party"])] += posting.amount
+		else:
+			ledger, amount = totals.get(key, (posting.ledger, Decimal(0)))
+			totals[key] = (ledger, amount + posting.amount)
+
+	party = None
+	if not parties:
+		problems.append(
+			_("It names no {0}; a sale or purchase for cash is entered in ERPNext by hand.").format(
+				_(party_type)
+			)
+		)
+	elif len(parties) > 1:
+		problems.append(_("It names more than one party; an invoice is for one."))
+	else:
+		(found_type, found_party), amount = next(iter(parties.items()))
+		if found_type != party_type:
+			problems.append(
+				_("{0} is a {1} in ERPNext, and a {2} is made out to a {3}.").format(
+					found_party, _(found_type), _(MAKES[role]), _(party_type)
+				)
+			)
+		party = found_party
+		total = -sign * amount
+
+	known = item_map()
+	items, net = [], Decimal(0)
+	for line in voucher.items:
+		value = sign * line.amount
+		quantity = abs(line.quantity)
+		row = {
+			"tally_item": line.item,
+			"quantity": str(line.quantity),
+			"unit": line.unit,
+			"rate": str(line.rate),
+			"amount": str(line.amount),
+			"ledger": line.ledger,
+		}
+		items.append(row)
+		key = tally_key(line.ledger)
+		ledger, amount = totals.get(key, (line.ledger, Decimal(0)))
+		totals[key] = (ledger, amount - line.amount)
+		net += value
+		if value <= 0 or not quantity:
+			problems.append(
+				_("{0} has a quantity of {1} for {2}; a return is entered in ERPNext.").format(
+					line.item, line.quantity, line.amount
+				)
+			)
+			continue
+		item = known.get(tally_key(line.item))
+		if not item:
+			problems.append(_("Tally stock item {0} matches no ERPNext Item.").format(line.item))
+		elif item.disabled:
+			problems.append(_("Item {0} is disabled in ERPNext.").format(item.name))
+		account = (mapping.get(key) or {}).get("account")
+		if not account:
+			problems.append(
+				_("{0} is put on {1}, which matches no ERPNext account.").format(
+					line.item, line.ledger or _("no ledger")
+				)
+			)
+		if not item:
+			continue
+		uom = _uom_for(line.unit) if line.unit else item.stock_uom
+		factor = _conversion(item.name, uom, item.stock_uom) if uom else None
+		if not uom:
+			problems.append(_("Unit {0} on {1} is not a UOM in ERPNext.").format(line.unit, line.item))
+		elif factor is None:
+			problems.append(
+				_("Item {0} has no conversion from {1} to {2}.").format(item.name, uom, item.stock_uom)
+			)
+		# The amount is Tally's; the rate is what makes it, so a discount is kept.
+		rate = line.rate if line.rate and _money(line.rate * quantity) == _money(value) else value / quantity
+		row.update(
+			item_code=item.name,
+			uom=uom,
+			conversion_factor=str(factor or 1),
+			qty=str(quantity),
+			erp_rate=str(rate),
+			value=str(value),
+			account=account,
+		)
+
+	round_off = frappe.get_cached_value("Company", company, "round_off_account")
+	charges, rounding = [], Decimal(0)
+	for key, (ledger, remaining) in totals.items():
+		if not remaining:
+			continue
+		value = sign * remaining
+		found = mapping.get(key) or {}
+		account = found.get("account")
+		if not account:
+			continue  # named already by the ledger check
+		if account == round_off:
+			rounding += value
+			continue
+		charge = {"ledger": ledger, "account": account, "value": str(value)}
+		if found.get("account_type") == "Tax" and net:
+			charge.update(
+				charge_type="On Net Total", rate=str((value / net * 100).quantize(Decimal("0.001")))
+			)
+		else:
+			charge.update(charge_type="Actual")
+		charges.append(charge)
+
+	plan = {
+		"doctype": MAKES[role],
+		"party_type": party_type,
+		"party": party,
+		"items": items,
+		"charges": charges,
+		"rounding": str(rounding),
+		"total": str(_money(total)) if party else "0",
+	}
+	return plan, problems
+
+
+def _check(voucher, mapping, company, settings):
+	"""The voucher's lines, the invoice it becomes where it is one, and everything that stops it."""
+	lines, problems = map_lines(voucher, mapping, company)
+	role = _role_of(voucher.kind, settings)
+	plan = None
+	if role in INVOICE_KINDS and voucher.items:
+		plan, more = map_invoice(voucher, mapping, company, role)
+		problems += more
+	return lines, plan, problems
+
+
+def _raw_items(voucher):
+	return [
+		{
+			"tally_item": line.item,
+			"quantity": str(line.quantity),
+			"unit": line.unit,
+			"rate": str(line.rate),
+			"amount": str(line.amount),
+			"ledger": line.ledger,
+		}
+		for line in voucher.items
+	]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -361,7 +572,7 @@ def _take(vouchers, company, tally_company):
 
 
 def _content(voucher, company, mapping):
-	lines, problems = map_lines(voucher, mapping, company)
+	lines, plan, problems = _check(voucher, mapping, company, _settings())
 	return {
 		"voucher_type": voucher.kind,
 		"voucher_number": voucher.number,
@@ -369,21 +580,30 @@ def _content(voucher, company, mapping):
 		"party": voucher.party,
 		"narration": voucher.narration,
 		"reference": voucher.reference,
+		"reference_date": voucher.reference_date,
 		"amount": float(_value(voucher)),
 		"master_id": voucher.master_id,
 		"alter_id": voucher.alter_id,
 		"lines": json.dumps(lines, indent=1),
+		"items": json.dumps(plan["items"] if plan else _raw_items(voucher), indent=1),
 	}, problems
 
 
 def _unsupported(voucher, settings):
-	"""Why a voucher cannot become a Journal Entry, or None when it can."""
+	"""Why a voucher cannot become a draft here, or None when it can."""
+	role = _role_of(voucher.kind, settings)
+	if role in INVOICE_KINDS:
+		if not voucher.items:
+			return _(
+				"A {0} voucher with no stock items is not one this list can make a {1} of; enter it in ERPNext."
+			).format(voucher.kind, _(MAKES[role]))
+		return None
 	if voucher.has_stock or voucher.is_invoice:
-		return _("It carries stock or is an invoice; enter it in ERPNext as one.")
-	if not _role_of(voucher.kind, settings):
-		return _(
-			"A {0} voucher is not one this list can make a Journal Entry of; enter it in ERPNext."
-		).format(voucher.kind)
+		return _("It carries stock or is an invoice of a kind this list does not make; enter it in ERPNext.")
+	if not role:
+		return _("A {0} voucher is not one this list can make a draft of; enter it in ERPNext.").format(
+			voucher.kind
+		)
 	return None
 
 
@@ -475,19 +695,49 @@ def _journal_type(role, lines):
 
 
 def approve(name):
-	"""A draft Journal Entry made from the voucher, mapped afresh. Returns its name.
+	"""A draft made from the voucher, mapped afresh. Returns its name; the row says which doctype.
 
-	Mapped again rather than trusting what was stored, because an account or
-	party may have been added in ERPNext since the voucher was read, and a
-	draft built on the old reading would carry the old problem.
+	Mapped again rather than trusting what was stored, because an account,
+	party or item may have been added in ERPNext since the voucher was read,
+	and a draft built on the old reading would carry the old problem.
 	"""
 	doc = _open(name)
-	lines, problems = map_lines(_voucher_from(doc), ledger_map(doc.company), doc.company)
+	settings = _settings()
+	lines, plan, problems = _check(_voucher_from(doc), ledger_map(doc.company), doc.company, settings)
 	if problems:
 		frappe.db.set_value(DOCTYPE, doc.name, "problems", "\n".join(problems))
 		frappe.throw("\n".join(problems), title=_("Not ready"))
 
-	role = _role_of(doc.voucher_type, _settings())
+	if plan:
+		doctype, made = plan["doctype"], _make_invoice(doc, plan)
+	else:
+		doctype, made = "Journal Entry", _make_journal(doc, _role_of(doc.voucher_type, settings), lines)
+
+	_record_as_in_tally(doctype, made, doc)
+	doc.db_set(
+		{
+			"status": APPROVED,
+			"erpnext_doctype": doctype,
+			"erpnext_document": made,
+			"decided_by": frappe.session.user,
+			"decided_on": now_datetime(),
+			"problems": "",
+			"lines": json.dumps(lines, indent=1),
+			"items": json.dumps(plan["items"] if plan else json.loads(doc.items or "[]"), indent=1),
+		}
+	)
+	return made
+
+
+def _remark(doc):
+	return "\n".join(
+		part
+		for part in (doc.narration, _("From Tally: {0} {1}").format(doc.voucher_type, doc.voucher_number))
+		if part
+	)
+
+
+def _make_journal(doc, role, lines):
 	entry = frappe.new_doc("Journal Entry")
 	entry.company = doc.company
 	entry.posting_date = doc.voucher_date
@@ -499,11 +749,7 @@ def approve(name):
 			or doc.voucher_number
 		)[:140]
 		entry.cheque_date = doc.voucher_date
-	entry.user_remark = "\n".join(
-		part
-		for part in (doc.narration, _("From Tally: {0} {1}").format(doc.voucher_type, doc.voucher_number))
-		if part
-	)
+	entry.user_remark = _remark(doc)
 	for line in lines:
 		amount = Decimal(line["amount"])
 		row = {
@@ -517,31 +763,94 @@ def approve(name):
 			row.update(reference_type=line["reference_type"], reference_name=line["reference_name"])
 		entry.append("accounts", row)
 	entry.insert()
-
-	_record_as_in_tally(entry.name, doc)
-	doc.db_set(
-		{
-			"status": APPROVED,
-			"erpnext_doctype": "Journal Entry",
-			"erpnext_document": entry.name,
-			"decided_by": frappe.session.user,
-			"decided_on": now_datetime(),
-			"problems": "",
-			"lines": json.dumps(lines, indent=1),
-		}
-	)
 	return entry.name
+
+
+def _make_invoice(doc, plan):
+	"""The draft invoice, kept only if ERPNext's total for it is Tally's.
+
+	Stock is not moved by it: the invoice books the money, as Tally's did,
+	and the goods move in ERPNext the way they always do there.
+	"""
+	sales = plan["doctype"] == "Sales Invoice"
+	invoice = frappe.new_doc(plan["doctype"])
+	invoice.company = doc.company
+	invoice.set_posting_time = 1
+	invoice.posting_date = doc.voucher_date
+	invoice.due_date = doc.voucher_date
+	invoice.update_stock = 0
+	invoice.ignore_pricing_rule = 1
+	rounded = bool(Decimal(plan["rounding"]))
+	invoice.disable_rounded_total = 0 if rounded else 1
+	invoice.remarks = _remark(doc)
+	if sales:
+		invoice.customer = plan["party"]
+	else:
+		invoice.supplier = plan["party"]
+		invoice.bill_no = (doc.reference or doc.voucher_number or "")[:140]
+		invoice.bill_date = doc.reference_date or doc.voucher_date
+	for item in plan["items"]:
+		rate = float(Decimal(item["erp_rate"]))
+		invoice.append(
+			"items",
+			{
+				"item_code": item["item_code"],
+				"qty": float(Decimal(item["qty"])),
+				"uom": item["uom"],
+				"conversion_factor": float(Decimal(item["conversion_factor"])),
+				"price_list_rate": rate,
+				"rate": rate,
+				("income_account" if sales else "expense_account"): item["account"],
+			},
+		)
+	for charge in plan["charges"]:
+		row = {
+			"charge_type": charge["charge_type"],
+			"account_head": charge["account"],
+			"description": charge["ledger"],
+		}
+		if charge["charge_type"] == "Actual":
+			row["tax_amount"] = float(Decimal(charge["value"]))
+		else:
+			row["rate"] = float(Decimal(charge["rate"]))
+		if not sales:
+			row.update(category="Total", add_deduct_tax="Add")
+		invoice.append("taxes", row)
+
+	frappe.db.savepoint("tally_invoice")
+	invoice.insert()
+	got = _money(str(invoice.rounded_total if rounded else invoice.grand_total))
+	if got != Decimal(plan["total"]):
+		frappe.db.rollback(save_point="tally_invoice")
+		problem = _(
+			"ERPNext works this invoice out at {0} and Tally has {1}. Check the items' tax templates and the taxes, then try again."
+		).format(got, plan["total"])
+		frappe.db.set_value(DOCTYPE, doc.name, "problems", problem)
+		frappe.throw(problem, title=_("Not the same total"))
+	return invoice.name
 
 
 def _voucher_from(doc):
 	"""The voucher as it was read, rebuilt from the row, so it can be mapped afresh."""
-	from tally_connector.tally.books import BillRef, TallyPosting, TallyVoucher
+	from tally_connector.tally.books import BillRef, TallyItemLine, TallyPosting, TallyVoucher
 
 	return TallyVoucher(
 		guid=doc.guid,
 		kind=doc.voucher_type,
 		date=getdate(doc.voucher_date),
 		number=doc.voucher_number,
+		reference=doc.reference or "",
+		items=[
+			TallyItemLine(
+				item=line["tally_item"],
+				quantity=Decimal(line["quantity"]),
+				unit=line.get("unit") or "",
+				rate=Decimal(line.get("rate") or 0),
+				amount=Decimal(line["amount"]),
+				ledger=line.get("ledger") or "",
+			)
+			for line in json.loads(doc.get("items") or "[]")
+		],
 		postings=[
 			TallyPosting(
 				ledger=line["ledger"],
@@ -570,26 +879,34 @@ def recheck(company):
 		cache.clear()
 	_party_names()
 	mapping = ledger_map(company)
+	settings = _settings()
 	ready = 0
 	for name in frappe.get_all(DOCTYPE, filters={"company": company, "status": WAITING}, pluck="name"):
 		doc = frappe.get_doc(DOCTYPE, name)
-		lines, problems = map_lines(_voucher_from(doc), mapping, company)
+		voucher = _voucher_from(doc)
+		lines, plan, problems = _check(voucher, mapping, company, settings)
 		if doc.problems and not problems:
 			ready += 1
 		frappe.db.set_value(
-			DOCTYPE, name, {"problems": "\n".join(problems), "lines": json.dumps(lines, indent=1)}
+			DOCTYPE,
+			name,
+			{
+				"problems": "\n".join(problems),
+				"lines": json.dumps(lines, indent=1),
+				"items": json.dumps(plan["items"] if plan else _raw_items(voucher), indent=1),
+			},
 		)
 	settle_waiting(company)
 	return ready
 
 
-def _record_as_in_tally(entry, doc):
+def _record_as_in_tally(doctype, made, doc):
 	"""Put the draft on the sync ledger as already in Tally, so it is never sent there."""
 	from tally_connector.utils.sync_ledger import EXISTING, note_attempt, note_outcome
 
 	record = note_attempt(
-		"Journal Entry",
-		entry,
+		doctype,
+		made,
 		doc.company,
 		doc.tally_company,
 		voucher_type=doc.voucher_type,

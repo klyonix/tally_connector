@@ -366,11 +366,12 @@ def _postings(voucher):
 	inside the stock line, and reading the two lists alone left every such
 	invoice out of balance by its whole value.
 	"""
-	out = []
+	ledgers, allocations = [], []
 	for el in voucher.iter("LEDGERENTRIES.LIST", "ALLLEDGERENTRIES.LIST", "ACCOUNTINGALLOCATIONS.LIST"):
 		ledger = _text(el, "LEDGERNAME")
 		if not ledger:
 			continue
+		into = allocations if el.tag == "ACCOUNTINGALLOCATIONS.LIST" else ledgers
 		bills = [
 			BillRef(name=_text(b, "NAME"), kind=_text(b, "BILLTYPE"), amount=_amount(b.findtext("AMOUNT")))
 			for b in el.findall("BILLALLOCATIONS.LIST")
@@ -382,7 +383,7 @@ def _postings(voucher):
 			if _text(c, "NAME")
 		]
 		bank = el.find("BANKALLOCATIONS.LIST")
-		out.append(
+		into.append(
 			TallyPosting(
 				ledger=ledger,
 				amount=_amount(el.findtext("AMOUNT")),
@@ -393,7 +394,13 @@ def _postings(voucher):
 				instrument=_text(bank, "TRANSACTIONTYPE") if bank is not None else "",
 			)
 		)
-	return out
+	# A collection read can carry the sales ledger twice: once in the ledger
+	# list and again inside the stock line. Where the ledger lines balance on
+	# their own and the allocations would unbalance them, the allocations are
+	# that copy and are left out.
+	if allocations and sum(p.amount for p in ledgers) == 0:
+		return ledgers
+	return ledgers + allocations
 
 
 def _split_quantity(raw):
@@ -411,29 +418,44 @@ def _split_rate(raw):
 	return _amount(raw), ""
 
 
+def _item_line(el, ledger):
+	quantity, unit = _split_quantity(el.findtext("BILLEDQTY") or el.findtext("ACTUALQTY"))
+	rate, rate_unit = _split_rate(el.findtext("RATE"))
+	batch = el.find("BATCHALLOCATIONS.LIST")
+	hsn = el.find("HSNDETAILS.LIST")
+	return TallyItemLine(
+		item=_text(el, "STOCKITEMNAME"),
+		quantity=quantity,
+		unit=unit or rate_unit,
+		rate=rate,
+		amount=_amount(el.findtext("AMOUNT")),
+		ledger=ledger,
+		godown=_text(batch, "GODOWNNAME") if batch is not None else "",
+		hsn=(_text(hsn, "HSNCODE") if hsn is not None else "") or _text(el, "HSNCODE"),
+	)
+
+
 def _items(voucher):
+	"""The stock lines of a voucher, from whichever of Tally's two shapes it has.
+
+	An export writes each stock line in an inventory list with its sales or
+	purchase ledger inside it. A voucher read back through a collection can
+	instead carry them inside that ledger's own line, as its inventory
+	allocations. A voucher with the first shape is read from it alone, so a
+	line in both is not counted twice.
+	"""
 	out = []
 	for el in voucher.iter(*INVENTORY_LISTS):
-		item = _text(el, "STOCKITEMNAME")
-		if not item:
+		if not _text(el, "STOCKITEMNAME"):
 			continue
-		quantity, unit = _split_quantity(el.findtext("BILLEDQTY") or el.findtext("ACTUALQTY"))
-		rate, rate_unit = _split_rate(el.findtext("RATE"))
 		allocation = el.find("ACCOUNTINGALLOCATIONS.LIST")
-		batch = el.find("BATCHALLOCATIONS.LIST")
-		hsn = el.find("HSNDETAILS.LIST")
-		out.append(
-			TallyItemLine(
-				item=item,
-				quantity=quantity,
-				unit=unit or rate_unit,
-				rate=rate,
-				amount=_amount(el.findtext("AMOUNT")),
-				ledger=_text(allocation, "LEDGERNAME") if allocation is not None else "",
-				godown=_text(batch, "GODOWNNAME") if batch is not None else "",
-				hsn=(_text(hsn, "HSNCODE") if hsn is not None else "") or _text(el, "HSNCODE"),
-			)
-		)
+		out.append(_item_line(el, _text(allocation, "LEDGERNAME") if allocation is not None else ""))
+	if out:
+		return out
+	for entry in voucher.iter("LEDGERENTRIES.LIST", "ALLLEDGERENTRIES.LIST"):
+		for el in entry.findall("INVENTORYALLOCATIONS.LIST"):
+			if _text(el, "STOCKITEMNAME"):
+				out.append(_item_line(el, _text(entry, "LEDGERNAME")))
 	return out
 
 
@@ -466,10 +488,7 @@ def iter_vouchers(source, skip_unposted=True):
 			remote_id=(el.get("REMOTEID") or _text(el, "REMOTEID")),
 			cancelled=_yes(el, "ISCANCELLED"),
 			optional=_yes(el, "ISOPTIONAL"),
-			# On a voucher Tally reads back through a collection, an invoice's
-			# goods sit under the ledger they post to rather than in a list of
-			# their own.
-			has_stock=bool(items) or next(el.iter("INVENTORYALLOCATIONS.LIST"), None) is not None,
+			has_stock=bool(items),
 		)
 	# The caller may want to know what was cleaned out of the file it just read.
 	iter_vouchers.last_removed = stream.removed
