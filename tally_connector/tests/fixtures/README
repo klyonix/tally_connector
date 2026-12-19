@@ -4,3 +4,10 @@ and reviewed without a database anywhere near it, and the whole Map -> Validate
 
 Each file pins down either a defect this connector has actually shipped or a
 structure Tally validates.
+
+`tally_books/` is the other direction: an invented company as Tally itself
+exports it, a masters file and a day book, for reading a Tally company's books
+into ERPNext. It carries what real exports carry and hand-written ones forget:
+primary groups under `&#4; Primary`, groups renamed from Tally's own names,
+dated lists of GST and mailing details, a master written twice, an item invoice
+whose sales ledger is posted inside its stock line, and a cancelled voucher.

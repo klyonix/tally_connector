@@ -6,8 +6,11 @@ Tally must be open with a company loaded and XML server enabled in
 Gateway of Tally → F12 Configuration → Advanced Configuration → Enable XML Server.
 """
 
+import hashlib
 import re
 import time
+from contextlib import ExitStack, contextmanager
+from xml.sax.saxutils import escape
 
 import frappe
 import requests
@@ -41,6 +44,19 @@ def _never_left(exc) -> bool:
 	if isinstance(reason, MaxRetryError):
 		reason = reason.reason
 	return isinstance(reason, NewConnectionError | ConnectTimeoutError)
+
+
+# What each master read fetches. A ledger's GST registration and mailing
+# details are dated lists, fetched whole one level down, which is as deep
+# as a collection fetch reaches.
+MASTER_FETCH = {
+	"Group": "Name,Parent,ReservedName,IsRevenue,IsDeemedPositive,Guid,MasterId,AlterId",
+	"Ledger": (
+		"Name,Parent,Guid,MasterId,AlterId,IncomeTaxNumber,Email,LedgerPhone,LedgerMobile,"
+		"LedStateName,PinCode,CountryOfResidence,LedGSTRegDetails.*,LedMailingDetails.*"
+	),
+	"StockItem": "Name,Parent,BaseUnits,Description,Guid,MasterId,AlterId,HSNDetails.*,GSTDetails.*",
+}
 
 
 class TallyConnector:
@@ -445,6 +461,117 @@ class TallyConnector:
 			)
 		return out
 
+	def voucher_mark(self):
+		return self._mark("ALTVCHID")
+
+	def master_mark(self):
+		"""The company's master change counter: it moves on every ledger, group or item created or altered."""
+		return self._mark("ALTMSTID")
+
+	def masters_changed(self, type_name, since=None):
+		"""Every master of this type whose change counter is past `since`; all of them with no `since`.
+
+		Returns the answer's bytes for `tally.books` to read, or None when
+		Tally did not answer with a collection.
+		"""
+		fetch = MASTER_FETCH[type_name]
+		collection = f"KXChanged{type_name}"
+		filters = system = ""
+		if since is not None:
+			filters = "<FILTERS>KXMasterChangedSince</FILTERS>"
+			system = (
+				f'<SYSTEM TYPE="Formulae" NAME="KXMasterChangedSince">$AlterID &gt; {int(since)}</SYSTEM>'
+			)
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE>
+<COLLECTION NAME="{collection}" ISMODIFY="No">
+<TYPE>{type_name}</TYPE>
+<FETCH>{fetch}</FETCH>{filters}
+</COLLECTION>{system}
+</TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok or not body or "<LINEERROR>" in body or "<COLLECTION" not in body.upper():
+			return None
+		body = re.sub(r"^\s*<\?xml[^>]*\?>", "", body)
+		return body.encode("utf-8")
+
+	def _mark(self, tag):
+		"""One of the company's change counters, or None when Tally did not say.
+
+		Tally moves each on every voucher, or every master, created, altered or
+		cancelled, and neither goes back, so an unmoved counter means nothing
+		of that kind has changed and nothing need be read. Read off the company of our name when Tally has
+		several loaded.
+		"""
+		ok, response = self._post_xml(
+			self._collection("KXMarks", "Company", ["Name", "AltVchId", "AltMstId"]),
+			timeout=self.probe_timeout,
+		)
+		if not ok or "<LINEERROR>" in (response or ""):
+			return None
+		try:
+			from lxml import etree
+
+			root = etree.fromstring(response.encode("utf-8"), etree.XMLParser(recover=True))
+		except Exception:
+			return None
+		if root is None:
+			return None
+		wanted = (self.company or "").strip().casefold()
+		companies = list(root.iter("COMPANY"))
+		for company in companies:
+			name = (company.get("NAME") or company.findtext("NAME") or "").strip().casefold()
+			if name == wanted or len(companies) == 1:
+				raw = (company.findtext(tag) or "").strip()
+				return int(raw) if raw.isdigit() else None
+		return None
+
+	def vouchers_changed(self, since, from_date, to_date):
+		"""Every voucher in the period whose change counter is past `since`, as Tally writes them.
+
+		Tally filters on the counter itself, so a read after a quiet day is
+		the few vouchers that changed rather than the whole book. Each comes
+		with every ledger line in full, because the narrower fetch of a line's
+		bill references was measured losing them. Returns the answer's bytes
+		for `tally.books.iter_vouchers` to read, or None when Tally did not
+		answer with a collection, which is never read as nothing having
+		changed.
+		"""
+
+		def stamp(value):
+			return str(value).replace("-", "")
+
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KXChangedVouchers</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVFROMDATE TYPE="Date">{stamp(from_date)}</SVFROMDATE>
+<SVTODATE TYPE="Date">{stamp(to_date)}</SVTODATE>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE>
+<COLLECTION NAME="KXChangedVouchers" ISMODIFY="No">
+<TYPE>Voucher</TYPE>
+<FETCH>Date,VoucherTypeName,VoucherNumber,Guid,MasterId,AlterId,RemoteId,Narration,PartyLedgerName,Reference,ReferenceDate,IsCancelled,IsOptional,IsInvoice,AllLedgerEntries.*</FETCH>
+<FILTERS>KXChangedSince</FILTERS>
+</COLLECTION>
+<SYSTEM TYPE="Formulae" NAME="KXChangedSince">$AlterID &gt; {int(since or 0)}</SYSTEM>
+</TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok or not body or "<LINEERROR>" in body or "<COLLECTION" not in body.upper():
+			return None
+		# The answer is text already; a declaration naming another encoding
+		# would make the reader decode it a second time.
+		body = re.sub(r"^\s*<\?xml[^>]*\?>", "", body)
+		return body.encode("utf-8")
+
 	def ledger_balances(self, as_of):
 		"""{ledger name: {"opening", "closing"}} as at `as_of`, or None.
 
@@ -587,8 +714,89 @@ MASTER_BATCH = 250
 # or worse, in an earlier one.
 MASTER_ORDER = ("groups", "units", "cost_centres", "godowns", "stock_groups", "stock_items", "ledgers")
 
+# How long a push waits for another push to the same Tally company to finish
+# before it gives up and says so. Short, because the push it waits for can run
+# for an hour, and a person who pressed a button wants an answer, not a spinner.
+PUSH_LOCK_WAIT = 5
 
-def push_masters(
+
+def _lock_name(tally_company):
+	"""One lock per destination: the Tally on this host and port, and the company in it."""
+	settings = frappe.get_cached_doc("Tally Settings")
+	where = f"{settings.tally_host or 'localhost'}:{settings.tally_port or 9000}:{tally_company or ''}"
+	return "tally_push_" + hashlib.sha256(where.lower().encode()).hexdigest()[:16]
+
+
+@contextmanager
+def one_push_at_a_time(tally_company):
+	"""Hold the destination for one push, or say that somebody else has it.
+
+	Yields True when this push has the destination and False when another
+	one does. Two pushes into one company at once is how a voucher gets posted
+	twice: each reads the sync ledger before the other has written to it, so
+	both decide the same vouchers are new, and Tally has no upsert to catch it.
+	The hourly sync and a person pressing Push to Tally are enough to do it.
+
+	A lock file rather than a cache key, because the operating system lets go
+	of it when the process holding it dies. A worker killed half way through a
+	push leaves nothing behind that has to be found and cleared by hand. The
+	file lives in the site's own folder, so it serialises the workers of one
+	bench; a site whose workers run on several machines needs them to share it.
+
+	Without a site there is no sync ledger to race on, and nothing to hold.
+	"""
+	if not getattr(frappe.local, "site", None):
+		yield True
+		return
+
+	from frappe.utils.file_lock import LockTimeoutError
+	from frappe.utils.synchronization import filelock
+
+	stack = ExitStack()
+	try:
+		stack.enter_context(filelock(_lock_name(tally_company), timeout=PUSH_LOCK_WAIT))
+	except LockTimeoutError:
+		yield False
+		return
+	with stack:
+		yield True
+
+
+def _held_elsewhere(tally_company):
+	"""The answer a push gives when it never started, because another one is running."""
+	message = (
+		f"Another push to {tally_company} is running, so this one did not start and "
+		"nothing was sent. Try again when it has finished."
+	)
+	return {
+		"success": False,
+		"reached": False,
+		"held_elsewhere": True,
+		"sent": 0,
+		"created": 0,
+		"altered": 0,
+		"batches": [],
+		"errors": [message],
+		"stopped_at": None,
+		"unknown": False,
+		"refused": [],
+		"rounded": [],
+		"read_back": 0,
+	}
+
+
+def push_masters(company, masters, *args, **kwargs):
+	"""Send masters to Tally, while no other push is sending to the same company.
+
+	See `_push_masters` for how the batches go.
+	"""
+	with one_push_at_a_time(company) as ours:
+		if not ours:
+			return _held_elsewhere(company)
+		return _push_masters(company, masters, *args, **kwargs)
+
+
+def _push_masters(
 	company,
 	masters,
 	duplicates="",
@@ -711,8 +919,11 @@ def push_masters(
 			# be read. An `unknown` means Tally fell over or said something
 			# unreadable, and sending it another 250 requests one at a time is
 			# how a wounded Tally is finished off - which is the failure this
-			# whole batching exists to avoid. Stop, as before.
-			if not name_refusals or result.get("unknown"):
+			# whole batching exists to avoid. Nor is it for a batch that never
+			# reached Tally: there is nothing to name, and every master sent
+			# alone would wait through the transport's retries in turn. Stop,
+			# as before.
+			if not name_refusals or result.get("unknown") or result.get("reached") is False:
 				summary["stopped_at"] = number
 				return summary
 
@@ -790,7 +1001,28 @@ PROBE_TRIES = 3
 PROBE_PAUSE = 2
 
 
-def push_vouchers(
+def push_vouchers(company, vouchers, *args, erpnext_company=None, **kwargs):
+	"""Send vouchers to Tally, while no other push is sending to the same company.
+
+	The sync ledger is read a second time once the destination is ours. The
+	caller read it when it built the file, which for a large export was
+	minutes ago, and another push may have finished in between and recorded
+	some of these as sent. Sending from the old reading is the race the lock
+	exists to close, so whatever has been recorded since is left out.
+
+	See `_push_vouchers` for how the batches go.
+	"""
+	with one_push_at_a_time(company) as ours:
+		if not ours:
+			return _held_elsewhere(company)
+		if erpnext_company:
+			from tally_connector.utils.exporter import unsent_vouchers
+
+			vouchers, _since = unsent_vouchers(vouchers, erpnext_company, company)
+		return _push_vouchers(company, vouchers, *args, erpnext_company=erpnext_company, **kwargs)
+
+
+def _push_vouchers(
 	company,
 	vouchers,
 	action="Create",

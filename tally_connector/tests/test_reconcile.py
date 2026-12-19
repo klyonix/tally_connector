@@ -17,12 +17,15 @@ from tally_connector.tally.reconcile import compare, movements, parse_amount, pa
 D = Decimal
 
 
-def _collection(balances):
-	rows = "".join(
+def _ledger(name, opening, closing):
+	return (
 		f'<LEDGER NAME="{name}"><OPENINGBALANCE>{opening}</OPENINGBALANCE>'
 		f"<CLOSINGBALANCE>{closing}</CLOSINGBALANCE></LEDGER>"
-		for name, (opening, closing) in balances.items()
 	)
+
+
+def _collection(balances):
+	rows = "".join(_ledger(name, opening, closing) for name, (opening, closing) in balances.items())
 	return f"<ENVELOPE><BODY><DATA><COLLECTION>{rows}</COLLECTION></DATA></BODY></ENVELOPE>"
 
 
