@@ -95,11 +95,25 @@ class TestEndpointsAreFenced(IntegrationTestCase):
 	def test_deciding_on_a_tally_voucher_is_fenced_as_narrowly_as_importing(self):
 		"""Approving puts a draft in the ledger; looking does not."""
 		found = _whitelisted(inbox_api)
-		self.assertEqual(set(found), {"read", "rows", "detail", "approve", "reject", "summary"})
-		for name in ("approve", "reject"):
+		self.assertEqual(
+			set(found),
+			{
+				"read",
+				"rows",
+				"detail",
+				"approve",
+				"reject",
+				"summary",
+				"masters",
+				"approve_master",
+				"reject_master",
+				"recheck",
+			},
+		)
+		for name in ("approve", "reject", "approve_master", "reject_master"):
 			with self.subTest(endpoint=name):
 				self.assertIn("_require(ADMIN_ROLES)", inspect.getsource(found[name]))
-		for name in ("read", "rows", "detail", "summary"):
+		for name in ("read", "rows", "detail", "summary", "masters", "recheck"):
 			with self.subTest(endpoint=name):
 				self.assertIn("_require(", inspect.getsource(found[name]))
 

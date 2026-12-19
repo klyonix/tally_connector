@@ -126,6 +126,9 @@ class TallyLedger:
 	phone: str = ""
 	tax_type: str = ""
 	duty_head: str = ""
+	guid: str = ""
+	master_id: str = ""
+	alter_id: int = 0
 
 
 @dataclass
@@ -256,7 +259,8 @@ def read_groups_and_ledgers(source):
 				parent=parent,
 				revenue=_yes(el, "ISREVENUE"),
 				deemed_positive=_yes(el, "ISDEEMEDPOSITIVE"),
-				reserved=(el.get("RESERVEDNAME") or "").strip(),
+				# An attribute in a masters export, an element in a collection.
+				reserved=(el.get("RESERVEDNAME") or _text(el, "RESERVEDNAME")).strip(),
 			)
 			groups[name] = _merge(groups[name], group) if name in groups else group
 			continue
@@ -285,9 +289,55 @@ def read_groups_and_ledgers(source):
 			phone=_text(el, "LEDGERMOBILE") or _text(el, "LEDGERPHONE"),
 			tax_type=_text(el, "TAXTYPE"),
 			duty_head=_text(el, "GSTDUTYHEAD"),
+			guid=_text(el, "GUID"),
+			master_id=_text(el, "MASTERID"),
+			alter_id=_int(_text(el, "ALTERID")),
 		)
 		ledgers[name] = _merge(ledgers[name], ledger) if name in ledgers else ledger
 	return groups, ledgers, stream.removed
+
+
+@dataclass
+class TallyStockItem:
+	name: str
+	parent: str = ""
+	unit: str = ""
+	description: str = ""
+	hsn: str = ""
+	guid: str = ""
+	master_id: str = ""
+	alter_id: int = 0
+
+
+def read_stock_items(source):
+	"""Every stock item in an export or a collection, by name."""
+	items = {}
+	stream = open_export(source)
+	for el in iter_elements(stream, ("STOCKITEM",)):
+		name = (el.get("NAME") or _text(el, "NAME")).strip()
+		if not name:
+			continue
+		parent = _text(el, "PARENT")
+		items[name] = TallyStockItem(
+			name=name,
+			parent="" if tally_key(parent) == TOP else parent,
+			unit=_text(el, "BASEUNITS"),
+			description=_text(el, "DESCRIPTION"),
+			# TallyPrime keeps it in its own dated list, Tally.ERP 9 among the
+			# GST details, and either may be written flat on the item.
+			hsn=_text(_latest(el, "HSNDETAILS.LIST"), "HSNCODE")
+			if el.find("HSNDETAILS.LIST") is not None
+			else (
+				_text(_latest(el, "GSTDETAILS.LIST"), "HSNCODE")
+				if el.find("GSTDETAILS.LIST") is not None
+				else ""
+			)
+			or _text(el, "HSNCODE"),
+			guid=_text(el, "GUID"),
+			master_id=_text(el, "MASTERID"),
+			alter_id=_int(_text(el, "ALTERID")),
+		)
+	return items
 
 
 def source_company(source) -> str:

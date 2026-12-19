@@ -287,14 +287,32 @@ def read_from_tally(from_date=None, connector=None):
 		frappe.clear_document_cache("Tally Settings", "Tally Settings")
 
 	conn = connector or TallyConnector()
-	checkpoint = (
-		int(settings.get("inbox_checkpoint") or 0)
-		if (settings.get("inbox_checkpoint_company") or "") == tally_company and not from_date
-		else 0
+	same = (settings.get("inbox_checkpoint_company") or "") == tally_company and not from_date
+	checkpoint = int(settings.get("inbox_checkpoint") or 0) if same else 0
+	master_checkpoint = int(settings.get("inbox_master_checkpoint") or 0) if same else 0
+
+	# Masters first, so a voucher read in the same go can be mapped to a
+	# ledger somebody approves from this same list.
+	from tally_connector.utils.inbox_masters import read_masters
+
+	masters = read_masters(company, tally_company, conn, master_checkpoint)
+	if masters is None:
+		return {
+			"success": False,
+			"error": _("Tally did not answer with its ledgers and items, so nothing was read on a guess."),
+		}
+	master_counts, master_checkpoint = masters
+	frappe.db.set_single_value(
+		"Tally Settings",
+		{"inbox_master_checkpoint": master_checkpoint, "inbox_checkpoint_company": tally_company},
 	)
+	if not same:
+		frappe.db.set_single_value("Tally Settings", "inbox_checkpoint", 0)
+
 	mark = conn.voucher_mark()
 	if mark is not None and checkpoint and mark <= checkpoint:
-		return {"success": True, "changed": False, "read": 0, "mark": mark}
+		frappe.clear_document_cache("Tally Settings", "Tally Settings")
+		return {"success": True, "changed": False, "read": 0, "mark": mark, **master_counts}
 
 	body = conn.vouchers_changed(checkpoint, start, add_days(today(), AHEAD_DAYS))
 	if body is None:
@@ -313,7 +331,7 @@ def read_from_tally(from_date=None, connector=None):
 		},
 	)
 	frappe.clear_document_cache("Tally Settings", "Tally Settings")
-	return {"success": True, "changed": True, "read": len(vouchers), "mark": mark, **counts}
+	return {"success": True, "changed": True, "read": len(vouchers), "mark": mark, **counts, **master_counts}
 
 
 def _take(vouchers, company, tally_company):
@@ -463,26 +481,8 @@ def approve(name):
 	party may have been added in ERPNext since the voucher was read, and a
 	draft built on the old reading would carry the old problem.
 	"""
-	from tally_connector.tally.books import BillRef, TallyPosting, TallyVoucher
-
 	doc = _open(name)
-	stored = json.loads(doc.lines or "[]")
-	voucher = TallyVoucher(
-		guid=doc.guid,
-		kind=doc.voucher_type,
-		date=getdate(doc.voucher_date),
-		number=doc.voucher_number,
-		postings=[
-			TallyPosting(
-				ledger=line["ledger"],
-				amount=Decimal(line["amount"]),
-				bills=[BillRef(b["name"], b["kind"], Decimal(b["amount"])) for b in line.get("bills") or []],
-				instrument=line.get("instrument") or "",
-			)
-			for line in stored
-		],
-	)
-	lines, problems = map_lines(voucher, ledger_map(doc.company), doc.company)
+	lines, problems = map_lines(_voucher_from(doc), ledger_map(doc.company), doc.company)
 	if problems:
 		frappe.db.set_value(DOCTYPE, doc.name, "problems", "\n".join(problems))
 		frappe.throw("\n".join(problems), title=_("Not ready"))
@@ -531,6 +531,56 @@ def approve(name):
 		}
 	)
 	return entry.name
+
+
+def _voucher_from(doc):
+	"""The voucher as it was read, rebuilt from the row, so it can be mapped afresh."""
+	from tally_connector.tally.books import BillRef, TallyPosting, TallyVoucher
+
+	return TallyVoucher(
+		guid=doc.guid,
+		kind=doc.voucher_type,
+		date=getdate(doc.voucher_date),
+		number=doc.voucher_number,
+		postings=[
+			TallyPosting(
+				ledger=line["ledger"],
+				amount=Decimal(line["amount"]),
+				bills=[BillRef(b["name"], b["kind"], Decimal(b["amount"])) for b in line.get("bills") or []],
+				instrument=line.get("instrument") or "",
+			)
+			for line in json.loads(doc.lines or "[]")
+		],
+	)
+
+
+def recheck(company):
+	"""Map every waiting voucher afresh, and settle every waiting master ERPNext now has.
+
+	Run after a master is approved, so a voucher stopped for want of that
+	ledger is ready without another read of Tally; and on request, after
+	somebody has made an account or a party in ERPNext by hand.
+	"""
+	from tally_connector.tally.extract.naming import _party_names
+	from tally_connector.utils.inbox_masters import settle_waiting
+
+	# A party just made is a name the cached resolution has not seen.
+	cache = getattr(frappe.local, "request_cache", None)
+	if cache is not None:
+		cache.clear()
+	_party_names()
+	mapping = ledger_map(company)
+	ready = 0
+	for name in frappe.get_all(DOCTYPE, filters={"company": company, "status": WAITING}, pluck="name"):
+		doc = frappe.get_doc(DOCTYPE, name)
+		lines, problems = map_lines(_voucher_from(doc), mapping, company)
+		if doc.problems and not problems:
+			ready += 1
+		frappe.db.set_value(
+			DOCTYPE, name, {"problems": "\n".join(problems), "lines": json.dumps(lines, indent=1)}
+		)
+	settle_waiting(company)
+	return ready
 
 
 def _record_as_in_tally(entry, doc):

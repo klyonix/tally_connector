@@ -58,7 +58,8 @@
   "bank_recon_master",
   "inbox_from_date",
   "inbox_checkpoint",
-  "inbox_checkpoint_company"
+  "inbox_checkpoint_company",
+  "inbox_master_checkpoint"
  ],
  "fields": [
   {
@@ -408,6 +409,13 @@
    "fieldname": "inbox_checkpoint_company",
    "fieldtype": "Data",
    "label": "Last Change Read For",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "inbox_master_checkpoint",
+   "fieldtype": "Int",
+   "label": "Last Master Change Read",
    "read_only": 1,
    "hidden": 1
   }

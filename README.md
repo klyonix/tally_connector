@@ -361,6 +361,26 @@ What it tells apart:
 - **Changed or cancelled in Tally** after a voucher was approved or sent is
   flagged for somebody to settle in ERPNext.
 
+**Ledgers and stock items made in Tally come back the same way.** The same read
+asks Tally's master change counter and brings back every ledger and stock item
+created or changed since, and lists each one ERPNext has not got under *Ledgers
+and items*, with what approving makes of it:
+
+| In Tally | Becomes |
+|---|---|
+| A ledger under Sundry Debtors | a Customer, with its GSTIN, PAN, address and contact tidied as on a move |
+| A ledger under Sundry Creditors | a Supplier, the same way |
+| Any other ledger | an Account, under the account of its group's name, or the nearest group above it that ERPNext has |
+| A stock item | an Item, in the item group of its stock group's name, with its unit and HSN code |
+
+Where a ledger belongs is read from Tally's tree of groups by what each group is,
+so a renamed Sundry Debtors still holds the customers. An item whose unit is not
+a UOM in ERPNext, or whose HSN code India Compliance would refuse, is stopped
+with the reason. Approving makes the record with the approver's own permission,
+and every voucher waiting is mapped again straight after, so one stopped for
+want of that ledger is ready without another read. **Check again** does the same
+after something is made in ERPNext by hand.
+
 **An approved voucher does not go back to Tally.** Its draft is put on the sync
 record as already in Tally, the outcome nothing is ever sent for.
 
