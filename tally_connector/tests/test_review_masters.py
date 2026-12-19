@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 import frappe
 from frappe.tests import IntegrationTestCase
 
-from tally_connector.tests.test_review_list import FakeTally, _entry, _voucher
+from tally_connector.tests.test_review_list import FakeTally, _entry, _voucher, bank_account
 from tally_connector.utils import inbox, inbox_masters
 from tally_connector.utils.ledgers import group_name, ledger_name
 
@@ -69,9 +69,7 @@ class TestBringingMastersBack(IntegrationTestCase):
 			{"company": cls.company, "root_type": "Expense", "is_group": 1, "parent_account": ["is", "set"]},
 			"name",
 		)
-		cls.bank = frappe.db.get_value(
-			"Account", {"company": cls.company, "account_type": "Bank", "is_group": 0}, "name"
-		)
+		cls.bank = bank_account(cls.company)
 		expenses = group_name(cls.expense_group, cls.company)
 		bank = ledger_name(cls.bank, cls.company)
 		cls.uom = frappe.db.get_value("UOM", {}, "name")
