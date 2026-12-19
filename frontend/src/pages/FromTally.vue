@@ -20,8 +20,8 @@
 				</div>
 				<p class="pb-1.5 text-p-sm text-ink-gray-6">
 					<template v-if="savedFrom">
-						Reading from {{ savedFrom }}. Each read asks Tally only for what changed since the
-						last one.
+						Reading from {{ savedFrom }}. Each read asks Tally only for what changed
+						since the last one.
 					</template>
 					<template v-else>
 						Choose a date for the first read. Vouchers dated before it are left alone.
@@ -49,13 +49,17 @@
 				@click="choose(tab.status)"
 			>
 				{{ tab.label }}
-				<span class="kx-nums ml-1 text-ink-gray-5">{{ formatNumber(counts[tab.status] || 0) }}</span>
+				<span class="kx-nums ml-1 text-ink-gray-5">{{
+					formatNumber(counts[tab.status] || 0)
+				}}</span>
 			</button>
 		</div>
 
 		<div v-if="rows.length" class="overflow-x-auto rounded-4 border border-outline-gray-2">
 			<table class="w-full text-p-sm">
-				<thead class="bg-surface-gray-1 text-left text-p-xs uppercase tracking-wide text-ink-gray-5">
+				<thead
+					class="bg-surface-gray-1 text-left text-p-xs uppercase tracking-wide text-ink-gray-5"
+				>
 					<tr>
 						<th class="px-3 py-2 font-medium">Date</th>
 						<th class="px-3 py-2 font-medium">Voucher</th>
@@ -76,14 +80,20 @@
 							<td class="px-3 py-1.5 text-ink-gray-7">{{ row.voucher_date }}</td>
 							<td class="px-3 py-1.5 text-ink-gray-8">
 								{{ row.voucher_type }}
-								<span class="font-mono text-p-xs text-ink-gray-6">{{ row.voucher_number }}</span>
+								<span class="font-mono text-p-xs text-ink-gray-6">{{
+									row.voucher_number
+								}}</span>
 							</td>
 							<td class="px-3 py-1.5 text-ink-gray-7">{{ row.party || '-' }}</td>
 							<td class="kx-nums px-3 py-1.5 text-right text-ink-gray-8">
 								{{ money(row.amount) }}
 							</td>
 							<td class="px-3 py-1.5">
-								<Badge :theme="tone(row.status)" variant="subtle" :label="row.status" />
+								<Badge
+									:theme="tone(row.status)"
+									variant="subtle"
+									:label="row.status"
+								/>
 								<p
 									v-if="row.problems && row.status === 'Waiting'"
 									class="mt-0.5 text-p-xs text-ink-red-6"
@@ -92,19 +102,32 @@
 								</p>
 							</td>
 						</tr>
-						<tr v-if="open === row.name" class="border-t border-outline-gray-1 bg-surface-gray-1">
+						<tr
+							v-if="open === row.name"
+							class="border-t border-outline-gray-1 bg-surface-gray-1"
+						>
 							<td colspan="5" class="px-3 py-3">
 								<div v-if="detail" class="flex flex-col gap-3">
 									<p v-if="detail.narration" class="text-p-sm text-ink-gray-7">
 										{{ detail.narration }}
 									</p>
-									<div class="overflow-x-auto rounded-4 border border-outline-gray-2 bg-surface-white">
+									<div
+										class="overflow-x-auto rounded-4 border border-outline-gray-2 bg-surface-white"
+									>
 										<table class="w-full text-p-sm">
-											<thead class="text-left text-p-xs uppercase tracking-wide text-ink-gray-5">
+											<thead
+												class="text-left text-p-xs uppercase tracking-wide text-ink-gray-5"
+											>
 												<tr>
-													<th class="px-3 py-1.5 font-medium">Ledger in Tally</th>
-													<th class="px-3 py-1.5 font-medium">In ERPNext</th>
-													<th class="px-3 py-1.5 text-right font-medium">Amount</th>
+													<th class="px-3 py-1.5 font-medium">
+														Ledger in Tally
+													</th>
+													<th class="px-3 py-1.5 font-medium">
+														In ERPNext
+													</th>
+													<th class="px-3 py-1.5 text-right font-medium">
+														Amount
+													</th>
 												</tr>
 											</thead>
 											<tbody>
@@ -113,19 +136,33 @@
 													:key="i"
 													class="border-t border-outline-gray-1"
 												>
-													<td class="px-3 py-1.5 text-ink-gray-8">{{ line.ledger }}</td>
+													<td class="px-3 py-1.5 text-ink-gray-8">
+														{{ line.ledger }}
+													</td>
 													<td class="px-3 py-1.5 text-ink-gray-7">
 														<template v-if="line.party">
 															{{ line.party_type }} {{ line.party }}
-															<span class="text-ink-gray-5">· {{ line.account }}</span>
+															<span class="text-ink-gray-5"
+																>· {{ line.account }}</span
+															>
 														</template>
-														<template v-else-if="line.account">{{ line.account }}</template>
-														<span v-else class="text-ink-red-6">Nothing in ERPNext</span>
-														<span v-if="line.reference_name" class="block text-p-xs text-ink-gray-5">
-															against {{ line.reference_type }} {{ line.reference_name }}
+														<template v-else-if="line.account">{{
+															line.account
+														}}</template>
+														<span v-else class="text-ink-red-6"
+															>Nothing in ERPNext</span
+														>
+														<span
+															v-if="line.reference_name"
+															class="block text-p-xs text-ink-gray-5"
+														>
+															against {{ line.reference_type }}
+															{{ line.reference_name }}
 														</span>
 													</td>
-													<td class="kx-nums px-3 py-1.5 text-right text-ink-gray-8">
+													<td
+														class="kx-nums px-3 py-1.5 text-right text-ink-gray-8"
+													>
 														{{ drcr(line.amount) }}
 													</td>
 												</tr>
@@ -133,7 +170,9 @@
 										</table>
 									</div>
 									<ul v-if="detail.problems" class="text-p-sm text-ink-red-7">
-										<li v-for="(p, i) in detail.problems.split('\n')" :key="i">{{ p }}</li>
+										<li v-for="(p, i) in detail.problems.split('\n')" :key="i">
+											{{ p }}
+										</li>
 									</ul>
 									<p v-if="detail.reason" class="text-p-sm text-ink-gray-7">
 										Rejected by {{ detail.decided_by }}: {{ detail.reason }}
@@ -144,7 +183,8 @@
 											target="_blank"
 											class="text-ink-blue-7 underline"
 										>
-											{{ detail.erpnext_doctype }} {{ detail.erpnext_document }}
+											{{ detail.erpnext_doctype }}
+											{{ detail.erpnext_document }}
 										</a>
 									</p>
 									<div
@@ -160,9 +200,15 @@
 										>
 											Make a draft Journal Entry
 										</Button>
-										<Button variant="subtle" @click="rejecting = detail.name">Reject</Button>
-										<span v-if="detail.problems" class="text-p-xs text-ink-gray-5">
-											Fix what is listed in ERPNext, then read from Tally again.
+										<Button variant="subtle" @click="rejecting = detail.name"
+											>Reject</Button
+										>
+										<span
+											v-if="detail.problems"
+											class="text-p-xs text-ink-gray-5"
+										>
+											Fix what is listed in ERPNext, then read from Tally
+											again.
 										</span>
 									</div>
 								</div>
@@ -245,7 +291,10 @@ function tone(s: string) {
 }
 
 function money(value: number) {
-	return Number(value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	return Number(value || 0).toLocaleString('en-IN', {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	})
 }
 
 /** Tally's sign: negative is a debit. */
@@ -302,7 +351,11 @@ async function readTally() {
 			return
 		}
 		lastRead.value = r.changed
-			? `Read ${formatNumber(r.read)} vouchers: ${formatNumber(r.new)} new, ${formatNumber(r.changed)} changed after they were in ERPNext, ${formatNumber(r.cancelled)} cancelled, ${formatNumber(r.ours)} sent from ERPNext.`
+			? `Read ${formatNumber(r.read)} vouchers: ${formatNumber(r.new)} new, ${formatNumber(
+					r.changed
+			  )} changed after they were in ERPNext, ${formatNumber(
+					r.cancelled
+			  )} cancelled, ${formatNumber(r.ours)} sent from ERPNext.`
 			: 'Nothing has changed in Tally since the last read.'
 		await load()
 	} catch (e) {
@@ -329,7 +382,10 @@ async function approve(name: string) {
 
 async function reject() {
 	try {
-		await api('tally_connector.api.inbox.reject', { name: rejecting.value, reason: reason.value })
+		await api('tally_connector.api.inbox.reject', {
+			name: rejecting.value,
+			reason: reason.value,
+		})
 		rejecting.value = ''
 		reason.value = ''
 		open.value = ''
