@@ -5,12 +5,15 @@ balances.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 import frappe
-from frappe.utils import cstr, getdate
+from frappe.utils import cstr, flt, getdate
 
 from tally_connector.tally.extract.naming import (
 	_lands_in_money,
 	_party_name,
+	_party_names,
 	cash_and_bank,
 	cost_centre_name,
 	gst_accounts,
@@ -144,6 +147,43 @@ def _opening_balances(company, as_of):
 	return opening
 
 
+def _opening_stock(company, as_of, godowns):
+	"""What each item held the day before the export's first voucher, by warehouse.
+
+	The last stock ledger row before that date says what was there, after a
+	count as well as after a movement, because each row carries the quantity
+	and value it left behind. Read per warehouse and summed to Tally's one
+	location when godowns are off.
+
+	Only stock actually held: a warehouse the books show at nothing or below
+	nothing carries no opening, because Tally has no opening for stock that is
+	not there.
+	"""
+	if not as_of:
+		return {}
+	rows = frappe.get_all(
+		"Stock Ledger Entry",
+		filters={"company": company, "is_cancelled": 0, "posting_date": ["<", as_of]},
+		fields=["item_code", "warehouse", "qty_after_transaction", "stock_value"],
+		order_by="item_code asc, warehouse asc, posting_datetime desc, creation desc",
+		limit_page_length=0,
+	)
+	last = {}
+	for row in rows:
+		last.setdefault((row.item_code, row.warehouse), row)
+	out = {}
+	for (item, warehouse), row in last.items():
+		quantity = Decimal(str(flt(row.qty_after_transaction)))
+		if quantity <= 0:
+			continue
+		where = ledger_name(warehouse, company) if godowns else None
+		value = -Decimal(str(flt(row.stock_value, 2)))
+		held = out.setdefault(item, {})
+		q, v = held.get(where, (Decimal("0"), Decimal("0")))
+		held[where] = (q + quantity, v + value)
+	return {item: [(g, q, v) for g, (q, v) in held.items()] for item, held in out.items()}
+
+
 def _item_gst_rates(company):
 	"""Each item's integrated GST rate, read off its own tax template.
 
@@ -236,6 +276,14 @@ def extract_masters(company, from_date=None, to_date=None, cost_centre_ledgers=f
 		)
 
 	item_rates = _item_gst_rates(company)
+	# Opening stock goes with stock movements: an opening with no movements
+	# after it is a figure that never changes, and movements with no opening
+	# are a stock summary that starts at nothing.
+	opening_stock = (
+		_opening_stock(company, from_date, bool(settings.get("include_godowns")))
+		if settings.get("send_stock_movements") and settings.get("send_voucher_inventory", 1)
+		else {}
+	)
 	item_fields = ["name", "item_name", "item_group", "stock_uom", "description", "is_stock_item"]
 	for optional in ("gst_hsn_code", "is_nil_exempt", "is_non_gst"):
 		if frappe.db.has_column("Item", optional):
@@ -266,6 +314,7 @@ def extract_masters(company, from_date=None, to_date=None, cost_centre_ledgers=f
 					else "Taxable"
 				),
 				gst_rate=item_rates.get(item.name),
+				opening=opening_stock.get(item.name, []),
 			)
 		)
 
@@ -441,18 +490,25 @@ def extract_masters(company, from_date=None, to_date=None, cost_centre_ledgers=f
 			)
 		)
 
+	# Named by the same resolution every voucher uses, so a party that shares
+	# its name with another or with an account has a ledger of its own here
+	# and its vouchers post to it.
+	names = _party_names()
 	customers = frappe.get_all("Customer", fields=["name", "customer_name", "tax_id"], limit_page_length=0)
 	addresses = _addresses_for("Customer", {c.name for c in customers})
 	for c in customers:
-		add_party("Customer", c.name, party_ledger_name(c.customer_name), c.tax_id, debtors, addresses)
+		display = names.get(("Customer", c.name)) or party_ledger_name(c.customer_name)
+		add_party("Customer", c.name, display, c.tax_id, debtors, addresses)
 
 	suppliers = frappe.get_all("Supplier", fields=["name", "supplier_name", "tax_id"], limit_page_length=0)
 	addresses = _addresses_for("Supplier", {s.name for s in suppliers})
 	for s in suppliers:
-		add_party("Supplier", s.name, party_ledger_name(s.supplier_name), s.tax_id, creditors, addresses)
+		display = names.get(("Supplier", s.name)) or party_ledger_name(s.supplier_name)
+		add_party("Supplier", s.name, display, s.tax_id, creditors, addresses)
 
 	for e in frappe.get_all("Employee", fields=["name", "employee_name"], limit_page_length=0):
-		add_party("Employee", e.name, party_ledger_name(e.employee_name), None, employees, {})
+		display = names.get(("Employee", e.name)) or party_ledger_name(e.employee_name)
+		add_party("Employee", e.name, display, None, employees, {})
 
 	# Applied last, once every ledger a balance could belong to exists, so a
 	# party's opening lands on the party rather than being dropped for want of

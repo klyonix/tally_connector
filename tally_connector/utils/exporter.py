@@ -380,7 +380,9 @@ XML, EXCEL = "Tally XML", "Excel"
 EXTENSION = {XML: "xml", EXCEL: "xlsx"}
 
 
-def write_full_export(from_date, to_date, company, masters_path, vouchers_path, reporter=None, fmt=XML):
+def write_full_export(
+	from_date, to_date, company, masters_path, vouchers_path, reporter=None, fmt=XML, parts=None
+):
 	"""Write the complete export to two files: ERPNext -> extract -> render.
 
 	Two files rather than one because masters must land in Tally before the
@@ -395,6 +397,13 @@ def write_full_export(from_date, to_date, company, masters_path, vouchers_path, 
 	and names each stage as it begins, so a caller running this in a background
 	worker can say what is happening without this function knowing anything
 	about jobs.
+
+	`parts`, when given a dict, is filled with what the files were rendered
+	from - the masters, the resolution, the vouchers not yet sent and the
+	import options - so a push can send them in batches through
+	`push_masters` and `push_vouchers` rather than as two whole files. The
+	files and the push then come from one extract and one answer about the
+	destination, rather than two.
 	"""
 	company = company or frappe.defaults.get_user_default("Company")
 	settings = _settings()
@@ -424,16 +433,27 @@ def write_full_export(from_date, to_date, company, masters_path, vouchers_path, 
 		# back to sending everything, which is what this always did.
 		resolution = destination_resolution(export.masters)
 		vouchers, skipped = unsent_vouchers(export.vouchers, company, export.company)
+		with_guid, no_cost_centres = send_guid(settings), ledgers_refusing_cost_centres()
 		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
 		with open(vouchers_path, "w", encoding="utf-8") as fh:
-			fh.write(
-				render_vouchers(
-					export.company, vouchers, action, send_guid(settings), ledgers_refusing_cost_centres()
-				)
+			# Written a voucher at a time: the whole tree of a large export is
+			# what took it past a gigabyte.
+			render_vouchers(export.company, vouchers, action, with_guid, no_cost_centres, out=fh)
+		if parts is not None:
+			parts.update(
+				tally_company=export.company,
+				erpnext_company=company,
+				masters=export.masters,
+				duplicates=duplicates,
+				resolution=resolution,
+				vouchers=vouchers,
+				action=action,
+				with_guid=with_guid,
+				no_cost_centres=no_cost_centres,
 			)
 		# nosemgrep: frappe-security-file-traversal - a path this code made, not one from a request
 		with open(masters_path, "w", encoding="utf-8") as fh:
-			fh.write(render_masters(export.company, export.masters, duplicates, resolution))
+			render_masters(export.company, export.masters, duplicates, resolution, out=fh)
 		counts = _counts(export)
 		counts["vouchers_already_sent"] = len(skipped)
 		if resolution is not None:

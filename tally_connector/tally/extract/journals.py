@@ -98,13 +98,27 @@ def _journals(company, from_date, to_date, only=None, tick=None):
 	return out
 
 
-# ERPNext documents that post to the ledger and that no reader above reads.
-# Found on a full year's books after every voucher was in Tally and every one
-# of them matched: the Expense Claims, Stock Entries and Purchase Receipts had
-# never crossed, so the year's profit in Tally was overstated by their expense
-# and employees showed payments with no claim behind them. The check that read clean compared Tally
-# with what was sent, which cannot see what was never sent.
-GL_DOCUMENT_TYPES = ("Expense Claim", "Stock Entry", "Purchase Receipt")
+# The document types with a reader of their own, which build their vouchers
+# from the document rather than from the ledger.
+OWN_READERS = ("Sales Invoice", "Purchase Invoice", "Payment Entry", "Journal Entry")
+
+# Posts to the ledger and is deliberately not sent, with the reason.
+NOT_SENT = {
+	"Period Closing Voucher": "Tally closes its own year; sending ERPNext's closing entry as well "
+	"would close it twice.",
+}
+
+# Every other document that posts to the ledger goes as a Journal built from
+# that document's own entries. It used to be a list of three - Expense Claim,
+# Stock Entry, Purchase Receipt - written after a full year's books matched
+# Tally ledger by ledger with the year's profit still wrong, because those
+# three had never crossed. The list was the same mistake one step later: a
+# Delivery Note or a Stock Reconciliation posts stock and cost of goods sold
+# under perpetual inventory, a Landed Cost Voucher or an Asset Capitalization
+# posts too, and none of them was on it. So the rule is now the whole ledger
+# less what is read elsewhere, and a document type ERPNext adds next year is
+# sent the day it first posts.
+NOT_FROM_THE_LEDGER = (*OWN_READERS, *NOT_SENT)
 
 
 def _gl_documents(company, from_date, to_date, only=None, tick=None):
@@ -116,6 +130,10 @@ def _gl_documents(company, from_date, to_date, only=None, tick=None):
 	but not billed - and the GL is where those rules have already been applied.
 	The amounts are therefore ERPNext's own, to the paisa.
 
+	Any document that posts and has no reader of its own: an expense claim, a
+	stock entry, a purchase receipt, a delivery note, a stock reconciliation, a
+	landed cost voucher, and whatever ERPNext adds that posts.
+
 	A party line posts to the party's ledger On Account, the same way the
 	payments that settled these claims were sent: only sales and purchase
 	invoices are bill-wise here, so naming a bill on one side and not the other
@@ -125,7 +143,7 @@ def _gl_documents(company, from_date, to_date, only=None, tick=None):
 	filters = _date_filter(
 		{"docstatus": 1, "is_cancelled": 0, "company": company}, "posting_date", from_date, to_date
 	)
-	filters["voucher_type"] = ["in", GL_DOCUMENT_TYPES]
+	filters["voucher_type"] = ["not in", NOT_FROM_THE_LEDGER]
 	if only:
 		filters["voucher_no"] = only
 	rows = frappe.get_all(

@@ -49,6 +49,10 @@ NEW_FIELDS = (
 	# invoices to accounting entries and Tally's stock summary would go empty
 	# with nothing to say why.
 	"send_voucher_inventory",
+	# The Tally name of the stock journal type. Off with the switch that sends
+	# stock movements, but a site that turns it on should find Tally's own
+	# name here rather than a blank.
+	"stock_journal_voucher_type",
 )
 
 

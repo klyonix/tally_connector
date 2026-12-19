@@ -182,6 +182,13 @@ class InventoryLine:
 	# and the allocations did not, so they no longer totalled the line, which
 	# is a cost-centre report Tally accepts and gets wrong.
 	cost_centres: list[CostCentreAllocation] = field(default_factory=list)
+	# Which way the stock went, where the amount cannot say: a line moved at
+	# no value has no sign. None means the amount's sign decides.
+	inward: bool | None = None
+
+	@property
+	def coming_in(self) -> bool:
+		return self.inward if self.inward is not None else self.amount < 0
 
 
 # A fixed namespace, so a voucher's GUID depends only on the ERPNext document
@@ -253,6 +260,11 @@ class Voucher:
 	# sync ledger keys on the doctype, so recording it as one would put a row
 	# under a document that does not exist.
 	source_doctype: str | None = None
+	# An inventory voucher: a Stock Journal, a Receipt or Delivery Note, a
+	# Physical Stock count. It moves quantities and posts to no ledger, so its
+	# stock lines carry a value and no allocation, and it has nothing to
+	# balance.
+	stock_only: bool = False
 
 	@property
 	def is_invoice(self) -> bool:
@@ -265,6 +277,8 @@ class Voucher:
 		Inventory lines carry their own accounting allocation, so they count once
 		- through the allocation, not through both.
 		"""
+		if self.stock_only:
+			return Decimal("0.00")
 		total = sum((line.amount for line in self.lines), Decimal("0.00"))
 		total += sum((inv.amount for inv in self.inventory), Decimal("0.00"))
 		return money(total)
@@ -375,6 +389,17 @@ class StockItem:
 	# of this one - which is how india_compliance models it too. `None` means
 	# ERPNext has no rate for this item, which is a different thing from nought.
 	gst_rate: Decimal | None = None
+	# What was held before the export's first voucher, by location: a list of
+	# (godown or None, quantity, value). The value is Tally's sign, negative
+	# for stock held, which is how a live TallyPrime reads it back. Empty means
+	# no opening is sent.
+	opening: list[tuple[str | None, Decimal, Decimal]] = field(default_factory=list)
+
+	def opening_quantity(self) -> Decimal:
+		return sum((q for _g, q, _v in self.opening), Decimal("0"))
+
+	def opening_value(self) -> Decimal:
+		return sum((v for _g, _q, v in self.opening), Decimal("0"))
 
 
 @dataclass
