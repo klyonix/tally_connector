@@ -188,11 +188,84 @@ def _envelope(company: str, report: str, duplicates: str | None = None):
 
 
 def _message(requestdata):
+	stream = _STREAMS.get(requestdata)
+	if stream is not None:
+		stream.flush()
 	return etree.SubElement(requestdata, "TALLYMESSAGE", nsmap={"UDF": "TallyUDF"})
 
 
 def _to_string(root) -> str:
 	return etree.tostring(root, pretty_print=True, xml_declaration=True, encoding="UTF-8").decode("utf-8")
+
+
+# The envelopes being written to a file rather than built whole, by their
+# REQUESTDATA element.
+_STREAMS: dict = {}
+
+
+class _Stream:
+	"""Writes an envelope's messages to a file one at a time.
+
+	The whole tree of a large export is what costs the memory: a year of
+	26,000 vouchers held as one lxml tree took the export to a gigabyte. So
+	each message is written as the next one begins and then dropped, and the
+	tree never holds more than one.
+
+	The bytes are the ones `_to_string` would have written for the whole
+	tree. Each message is serialised inside the same envelope and cut out of
+	it, so its indentation is the indentation the whole file gives it, and
+	pretty printing indents each sibling on its own, so the pieces joined are
+	the file. A test holds the two equal.
+	"""
+
+	def __init__(self, fh, root, data):
+		self.fh, self.root, self.data = fh, root, data
+		self.head = self.tail = None
+		self.written = 0
+		_STREAMS[data] = self
+
+	def _pieces(self):
+		"""The envelope as (before the message, the message, after it)."""
+		text = _to_string(self.root)
+		start = text.index("<TALLYMESSAGE")
+		start = text.rindex("\n", 0, start) + 1
+		end = text.index("\n", text.rindex("</TALLYMESSAGE>")) + 1
+		return text[:start], text[start:end], text[end:]
+
+	def flush(self):
+		"""Write the message in the tree, if there is one, and drop it."""
+		if not len(self.data):
+			return
+		head, message, tail = self._pieces()
+		if self.head is None:
+			self.head, self.tail = head, tail
+			self.fh.write(head)
+		self.fh.write(message)
+		self.written += 1
+		for child in list(self.data):
+			self.data.remove(child)
+
+	def close(self):
+		"""Finish the file. An envelope with no messages is written whole."""
+		self.flush()
+		_STREAMS.pop(self.data, None)
+		if self.head is None:
+			self.fh.write(_to_string(self.root))
+		else:
+			self.fh.write(self.tail)
+		return self.written
+
+
+def _finish(root, data, out):
+	"""The document as a string, or written to `out` when one was given."""
+	if out is None:
+		return _to_string(root)
+	return _STREAMS[data].close()
+
+
+def _open(root, data, out):
+	if out is not None:
+		_Stream(out, root, data)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -329,13 +402,19 @@ def _opening_stock(el, item):
 		_sub(batch, "OPENINGVALUE", _amount(v))
 
 
-def render_masters(company: str, masters: Masters, duplicates: str = DUP_NONE, resolution=None) -> str:
+def render_masters(
+	company: str, masters: Masters, duplicates: str = DUP_NONE, resolution=None, out=None
+) -> str:
 	"""Groups, then ledgers, then units, stock groups and items.
 
 	Order matters within the file as well as between the two files: a child
 	names its parent, and Tally has to have seen the parent.
+
+	With `out`, a text file, the document is written there a master at a time
+	and the number of masters written is returned instead.
 	"""
 	root, data = _envelope(company, MASTERS_REPORT, duplicates)
+	_open(root, data, out)
 	action_for = _emitter(resolution)
 
 	for group in masters.groups:
@@ -469,7 +548,7 @@ def render_masters(company: str, masters: Masters, duplicates: str = DUP_NONE, r
 			_sub(mailing, "COUNTRY", address.country)
 			_sub(mailing, "PINCODE", address.pincode)
 
-	return _to_string(root)
+	return _finish(root, data, out)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -707,7 +786,12 @@ def render_voucher(
 
 
 def render_vouchers(
-	company: str, vouchers, action: str = CREATE, with_guid: bool = False, no_cost_centres=frozenset()
+	company: str,
+	vouchers,
+	action: str = CREATE,
+	with_guid: bool = False,
+	no_cost_centres=frozenset(),
+	out=None,
 ) -> str:
 	"""The voucher file.
 
@@ -725,11 +809,15 @@ def render_vouchers(
 	to this field. It is off until it has been, because the alternative is
 	sending an unverified structure into something that has already crashed
 	once, and the sync ledger prevents duplicates without Tally's help anyway.
+
+	With `out`, a text file, the document is written there a voucher at a
+	time and the number of vouchers written is returned instead.
 	"""
 	root, data = _envelope(company, VOUCHERS_REPORT)
+	_open(root, data, out)
 	for voucher in vouchers:
 		render_voucher(_message(data), voucher, action, with_guid=with_guid, no_cost_centres=no_cost_centres)
-	return _to_string(root)
+	return _finish(root, data, out)
 
 
 def render(export: Export, duplicates: str = DUP_NONE, action: str = CREATE) -> tuple[str, str]:

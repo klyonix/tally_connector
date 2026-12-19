@@ -124,7 +124,7 @@
           "state": "California",
           "country": "United States",
           "pincode": "641001",
-          "gstin": "33AABCU9603R1ZM",
+          "gstin": "33AABCU9603R1ZU",
           "registration_type": "Regular"
         },
         "cost_centres_on": false
@@ -168,7 +168,7 @@
         ],
         "state": "California",
         "country": "United States",
-        "gstin": "33AABCU9603R1ZM",
+        "gstin": "33AABCU9603R1ZU",
         "registration_type": "Regular"
       },
       "lines": [

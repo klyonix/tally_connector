@@ -13,6 +13,7 @@ from frappe.utils import cstr, flt, getdate
 from tally_connector.tally.extract.naming import (
 	_lands_in_money,
 	_party_name,
+	_party_names,
 	cash_and_bank,
 	cost_centre_name,
 	gst_accounts,
@@ -489,18 +490,25 @@ def extract_masters(company, from_date=None, to_date=None, cost_centre_ledgers=f
 			)
 		)
 
+	# Named by the same resolution every voucher uses, so a party that shares
+	# its name with another or with an account has a ledger of its own here
+	# and its vouchers post to it.
+	names = _party_names()
 	customers = frappe.get_all("Customer", fields=["name", "customer_name", "tax_id"], limit_page_length=0)
 	addresses = _addresses_for("Customer", {c.name for c in customers})
 	for c in customers:
-		add_party("Customer", c.name, party_ledger_name(c.customer_name), c.tax_id, debtors, addresses)
+		display = names.get(("Customer", c.name)) or party_ledger_name(c.customer_name)
+		add_party("Customer", c.name, display, c.tax_id, debtors, addresses)
 
 	suppliers = frappe.get_all("Supplier", fields=["name", "supplier_name", "tax_id"], limit_page_length=0)
 	addresses = _addresses_for("Supplier", {s.name for s in suppliers})
 	for s in suppliers:
-		add_party("Supplier", s.name, party_ledger_name(s.supplier_name), s.tax_id, creditors, addresses)
+		display = names.get(("Supplier", s.name)) or party_ledger_name(s.supplier_name)
+		add_party("Supplier", s.name, display, s.tax_id, creditors, addresses)
 
 	for e in frappe.get_all("Employee", fields=["name", "employee_name"], limit_page_length=0):
-		add_party("Employee", e.name, party_ledger_name(e.employee_name), None, employees, {})
+		display = names.get(("Employee", e.name)) or party_ledger_name(e.employee_name)
+		add_party("Employee", e.name, display, None, employees, {})
 
 	# Applied last, once every ledger a balance could belong to exists, so a
 	# party's opening lands on the party rather than being dropped for want of
