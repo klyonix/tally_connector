@@ -409,6 +409,9 @@ def _check_closure(export: Export, report: Report, target: TargetCompany = None)
 
 def _check_invoice_view(export: Export, report: Report):
 	for voucher in export.vouchers:
+		# A stock journal is nothing but stock lines, and is no invoice.
+		if voucher.stock_only:
+			continue
 		if voucher.inventory and not voucher.is_invoice:
 			report.add(
 				REJECTS,

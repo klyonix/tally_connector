@@ -567,9 +567,67 @@ def _ledger_entry(parent, line, tag, no_cost_centres=frozenset()):
 	return el
 
 
+def _stock_line(parent, tag, inv, deemed_positive):
+	entry = etree.SubElement(parent, tag)
+	_sub(entry, "STOCKITEMNAME", inv.item)
+	_sub(entry, "ISDEEMEDPOSITIVE", "Yes" if deemed_positive else "No")
+	_sub(entry, "RATE", f"{money(inv.rate):.2f}/{inv.unit}")
+	_sub(entry, "AMOUNT", _amount(inv.amount))
+	_sub(entry, "ACTUALQTY", _qty(inv.quantity, inv.unit))
+	_sub(entry, "BILLEDQTY", _qty(inv.quantity, inv.unit))
+	# The location goes on the batch row, as Tally's own export of a stock
+	# journal puts it; without one Tally uses its primary location.
+	if inv.godown or inv.batch:
+		batch = etree.SubElement(entry, "BATCHALLOCATIONS.LIST")
+		_sub(batch, "GODOWNNAME", inv.godown or "Main Location")
+		_sub(batch, "BATCHNAME", inv.batch or "Primary Batch")
+		_sub(batch, "AMOUNT", _amount(inv.amount))
+		_sub(batch, "ACTUALQTY", _qty(inv.quantity, inv.unit))
+		_sub(batch, "BILLEDQTY", _qty(inv.quantity, inv.unit))
+
+
+def render_stock_voucher(parent, voucher: Voucher, action: str = CREATE, with_guid: bool = False):
+	"""A Stock Journal: what went out of stock, what came in, and no ledger.
+
+	The shape of the one Tally writes itself, read off a live TallyPrime's
+	export of a keyed stock journal: `Consumption Voucher View`, not an
+	invoice, the outward lines in `INVENTORYENTRIESOUT.LIST` and the inward in
+	`INVENTORYENTRIESIN.LIST`, and no ledger entries at all. Tally's export
+	repeats every line in `ALLINVENTORYENTRIES.LIST` as well; that copy is not
+	sent, because importing both lists would be asking it to move the stock
+	twice.
+
+	Direction is the sign, as everywhere in this model: goods in are a debit
+	to stock, written negative, and deemed positive.
+	"""
+	attrib = {"VCHTYPE": voucher.kind, "ACTION": action, "OBJVIEW": "Consumption Voucher View"}
+	if action == ALTER:
+		attrib["TAGNAME"] = "Voucher Number"
+		attrib["TAGVALUE"] = voucher.number
+	el = etree.SubElement(parent, "VOUCHER", attrib=attrib)
+	_sub(el, "DATE", _tally_date(voucher.date))
+	_sub(el, "EFFECTIVEDATE", _tally_date(voucher.date))
+	if with_guid and voucher.tally_guid:
+		_sub(el, "GUID", voucher.tally_guid)
+	_sub(el, "VOUCHERTYPENAME", voucher.kind)
+	_sub(el, "VOUCHERNUMBER", voucher.number)
+	_sub(el, "NARRATION", _narration(voucher.narration))
+	_sub(el, "PERSISTEDVIEW", "Consumption Voucher View")
+	_sub(el, "ISINVOICE", "No")
+	for inv in voucher.inventory:
+		if inv.coming_in:
+			_stock_line(el, "INVENTORYENTRIESIN.LIST", inv, deemed_positive=True)
+	for inv in voucher.inventory:
+		if not inv.coming_in:
+			_stock_line(el, "INVENTORYENTRIESOUT.LIST", inv, deemed_positive=False)
+	return el
+
+
 def render_voucher(
 	parent, voucher: Voucher, action: str = CREATE, with_guid: bool = False, no_cost_centres=frozenset()
 ):
+	if voucher.stock_only:
+		return render_stock_voucher(parent, voucher, action, with_guid)
 	# OBJVIEW is an attribute here and not a child element, which is where
 	# Tally's own export puts it.
 	#

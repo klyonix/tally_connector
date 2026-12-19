@@ -36,6 +36,7 @@ GROUPS = {
 		"include_stock_groups",
 		"include_godowns",
 		"include_uoms",
+		"send_stock_movements",
 	),
 	"vouchers": (
 		"sales_voucher_type",
@@ -46,6 +47,7 @@ GROUPS = {
 		"contra_voucher_type",
 		"credit_note_voucher_type",
 		"debit_note_voucher_type",
+		"stock_journal_voucher_type",
 	),
 	"ledgers": (
 		"sales_ledger",

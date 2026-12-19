@@ -247,9 +247,23 @@ def _lines(voucher_el):
 	return out
 
 
-def _inventory(voucher_el):
+# What a stock journal's two sides are called, and which way each goes.
+STOCK_SIDES = (("INVENTORYENTRIESIN.LIST", True), ("INVENTORYENTRIESOUT.LIST", False))
+
+
+def _stock_sides(voucher_el):
+	"""A stock journal's lines, from its in and out lists."""
 	out = []
-	for el in voucher_el.findall("ALLINVENTORYENTRIES.LIST"):
+	for tag, inward in STOCK_SIDES:
+		for line in _inventory(voucher_el, tag):
+			line.inward = inward
+			out.append(line)
+	return out
+
+
+def _inventory(voucher_el, tag="ALLINVENTORYENTRIES.LIST"):
+	out = []
+	for el in voucher_el.findall(tag):
 		qty, qty_unit = _split_qty(_text(el, "ACTUALQTY"))
 		rate, rate_unit = _split_rate(_text(el, "RATE"))
 		out.append(
@@ -265,6 +279,12 @@ def _inventory(voucher_el):
 			)
 		)
 	return out
+
+
+def _is_stock_journal(el):
+	"""A voucher that moves stock and posts to no ledger: it says so in its view."""
+	view = (_text(el, "PERSISTEDVIEW") or el.get("OBJVIEW") or "").strip().lower()
+	return view == "consumption voucher view"
 
 
 def read_vouchers(xml) -> list[Voucher]:
@@ -297,7 +317,8 @@ def _read_vouchers_into(root, out):
 				guid=_text(el, "GUID"),
 				reference=_text(el, "REFERENCE"),
 				lines=_lines(el),
-				inventory=_inventory(el),
+				inventory=_stock_sides(el) if _is_stock_journal(el) else _inventory(el),
+				stock_only=_is_stock_journal(el),
 				# What the file itself says, rather than what the voucher type is
 				# called - the name is a setting, so it is not evidence either way.
 				is_invoice_kind=_text(el, "ISINVOICE").strip().lower() == "yes",
