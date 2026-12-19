@@ -228,6 +228,21 @@ class TestASendIsActuallyRecorded(IntegrationTestCase):
 		# the ledger refusing to record against nothing.
 		cls.real_company = frappe.db.get_value("Company", {}, "name")
 
+	def setUp(self):
+		self._forget()
+
+	def tearDown(self):
+		self._forget()
+
+	def _forget(self):
+		"""A push commits its rows as it goes, so they outlive the test that made
+		them. Left behind, a row says the voucher is already in Tally, and the
+		next run of this test rightly sends nothing."""
+		frappe.db.delete(
+			"Tally Sync Record", {"tally_company": "Tally Co", "source_name": ["like", "SINV-REC-%"]}
+		)
+		frappe.db.commit()  # nosemgrep: frappe-manual-commit - a push commits its rows, so the test clears them for good
+
 	def _push(self, vouchers, result, erpnext_company="__real__"):
 		if erpnext_company == "__real__":
 			erpnext_company = self.real_company

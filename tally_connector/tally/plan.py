@@ -21,10 +21,13 @@ so a mistake in it cannot hide inside the plan.
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from tally_connector.tally import gstin as gst
 from tally_connector.tally.books import (
 	LIABILITY,
 )
@@ -52,6 +55,12 @@ DEBTORS, CREDITORS = tally_key("Sundry Debtors"), tally_key("Sundry Creditors")
 # Where a ledger goes when its own group is not in the file. Tally's own
 # parking group, so it reads as what it is rather than as somebody's guess.
 SUSPENSE = "Suspense A/c"
+
+# A PAN: five letters, four digits, a letter, with the fourth letter saying
+# what kind of holder it is. Tally's income tax number field is free text, and
+# a TAN, a GSTIN or a phone number in it is refused by every return that reads
+# it, so anything else is left off the party rather than carried across.
+PAN = re.compile(r"^[A-Z]{3}[ABCFGHJLPT][A-Z][0-9]{4}[A-Z]$")
 
 
 def erp_key(name):
@@ -163,7 +172,7 @@ def _nature(name, groups) -> str:
 
 def _account_type(name, groups) -> str:
 	for group in _ancestry(name, groups):
-		kind = ACCOUNT_TYPES.get(tally_key(group.name))
+		kind = ACCOUNT_TYPES.get(tally_key(group.identity))
 		if kind:
 			return kind
 	return ""
@@ -171,8 +180,10 @@ def _account_type(name, groups) -> str:
 
 def party_kind(parent, groups) -> str:
 	"""Customer, Supplier, or neither, from the groups above a ledger."""
+	# By what the group is, not what it is called: Sundry Debtors renamed
+	# `Customers` is still where Tally keeps its customers.
 	for group in _ancestry(parent, groups):
-		key = tally_key(group.name)
+		key = tally_key(group.identity)
 		if key == DEBTORS:
 			return "Customer"
 		if key == CREDITORS:
@@ -182,6 +193,67 @@ def party_kind(parent, groups) -> str:
 
 def _depth(name, groups):
 	return len(_ancestry(name, groups))
+
+
+def _phone(raw) -> str:
+	"""A phone number without what a spreadsheet or a phone's contacts put round it.
+
+	Invisible formatting marks, control characters, and the apostrophe a
+	spreadsheet uses to keep a number as text all come through Tally's field
+	and are refused by ERPNext's.
+	"""
+	text = "".join(c for c in (raw or "") if unicodedata.category(c) not in ("Cc", "Cf"))
+	text = " ".join(text.replace("'", " ").split())
+	return text if any(c.isdigit() for c in text) else ""
+
+
+def _tidy_party(plan, party) -> None:
+	"""Make a party's tax details ones ERPNext and the GST network will accept, saying what changed."""
+	pan = "".join((party.pan or "").split()).upper()
+	if pan and not PAN.match(pan):
+		plan.add(
+			WARNING,
+			"PAN",
+			party.name,
+			f"{party.pan!r} is not a PAN. The party is imported without one",
+		)
+		pan = ""
+	party.pan = pan
+
+	party.phone = _phone(party.phone)
+
+	india = not party.country or tally_key(party.country) == tally_key("India")
+	if india and party.state:
+		named = gst.canonical_state(party.state)
+		if named:
+			party.state = named
+
+	number = (party.gstin or "").strip().upper()
+	if not number:
+		party.gstin = ""
+		return
+	wrong = gst.problems(number)
+	if wrong:
+		plan.add(
+			WARNING,
+			"GSTIN",
+			party.name,
+			f"{wrong[0]}. The party is imported without a GSTIN, as unregistered",
+		)
+		party.gstin = ""
+		return
+	party.gstin = number
+	registered = gst.state_of(number)
+	if registered and party.state != registered:
+		if party.state:
+			plan.add(
+				WARNING,
+				"GST state",
+				party.name,
+				f"the address is in {party.state} and the GSTIN is registered in "
+				f"{registered}, so the address is imported in {registered}",
+			)
+		party.state = registered
 
 
 def _resolve_account_names(plan) -> None:
@@ -272,6 +344,7 @@ def build_plan(groups, ledgers, vouchers=(), skip_unposted_count=0) -> ImportPla
 					phone=ledger.phone,
 				)
 			)
+			_tidy_party(plan, plan.parties[-1])
 			continue
 		if ledger.parent and ledger.parent not in groups:
 			plan.add(
@@ -375,11 +448,18 @@ def build_plan(groups, ledgers, vouchers=(), skip_unposted_count=0) -> ImportPla
 			"the masters file does not have it",
 		)
 
+	# Tally lets a company's opening balances disagree, and shows the gap as
+	# a *Difference in opening balances* on its balance sheet; opening stock
+	# kept on the items rather than a ledger is the usual reason. It is the
+	# company's real position, so it is carried, not refused: it stays in
+	# Temporary Opening, where somebody can see it and clear it.
 	if plan.trial_balance() != 0:
 		plan.add(
-			BLOCKING,
-			"trial balance",
+			WARNING,
+			"opening difference",
 			"the whole company",
-			f"balances total {plan.trial_balance()} rather than nought",
+			f"balances total {plan.trial_balance()} rather than nought, which Tally "
+			"shows as a difference in opening balances; it is left in Temporary "
+			"Opening for somebody to clear",
 		)
 	return plan

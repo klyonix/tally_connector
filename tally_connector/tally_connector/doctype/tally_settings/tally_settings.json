@@ -18,6 +18,7 @@
   "voucher_import_action",
   "send_voucher_guid",
   "send_voucher_inventory",
+  "send_stock_movements",
   "per_record_results",
   "export_from_date",
   "cb2",
@@ -41,6 +42,7 @@
   "contra_voucher_type",
   "credit_note_voucher_type",
   "debit_note_voucher_type",
+  "stock_journal_voucher_type",
   "sales_ledger",
   "purchase_ledger",
   "tds_deductible_ledger",
@@ -55,7 +57,11 @@
   "enable_auto_sync",
   "auto_sync_interval",
   "cb4",
-  "bank_recon_master"
+  "bank_recon_master",
+  "inbox_from_date",
+  "inbox_checkpoint",
+  "inbox_checkpoint_company",
+  "inbox_master_checkpoint"
  ],
  "fields": [
   {
@@ -154,6 +160,13 @@
    "fieldname": "send_voucher_inventory",
    "fieldtype": "Check",
    "label": "Send item detail on vouchers"
+  },
+  {
+   "fieldname": "send_stock_movements",
+   "fieldtype": "Check",
+   "label": "Send stock movements",
+   "default": "0",
+   "description": "Send Stock Entries and Stock Reconciliations as Stock Journals carrying their quantities, so Tally's stock summary moves with ERPNext's. Their money is sent as journals either way, and receipts and deliveries move stock in Tally with their invoices."
   },
   {
    "default": "0",
@@ -298,6 +311,13 @@
    "label": "Debit Note Voucher Type"
   },
   {
+   "fieldname": "stock_journal_voucher_type",
+   "fieldtype": "Data",
+   "label": "Stock Journal Voucher Type",
+   "default": "Stock Journal",
+   "depends_on": "send_stock_movements"
+  },
+  {
    "default": "Sales",
    "fieldname": "sales_ledger",
    "fieldtype": "Data",
@@ -387,12 +407,39 @@
    "fieldtype": "Select",
    "label": "Bank Reconciliation Master",
    "options": "ERPNext\nTally"
+  },
+  {
+   "fieldname": "inbox_from_date",
+   "fieldtype": "Date",
+   "label": "Bring Tally's vouchers back from",
+   "description": "Vouchers dated on or after this day are read back from Tally into the review list. Vouchers before it are left alone."
+  },
+  {
+   "fieldname": "inbox_checkpoint",
+   "fieldtype": "Int",
+   "label": "Last Change Read",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "inbox_checkpoint_company",
+   "fieldtype": "Data",
+   "label": "Last Change Read For",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "inbox_master_checkpoint",
+   "fieldtype": "Int",
+   "label": "Last Master Change Read",
+   "read_only": 1,
+   "hidden": 1
   }
  ],
  "issingle": 1,
  "link_display_mode": "Search",
  "links": [],
- "modified": "2026-11-23 18:00:00.000000",
+ "modified": "2026-12-19 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Tally Connector",
  "name": "Tally Settings",

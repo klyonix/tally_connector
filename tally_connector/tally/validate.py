@@ -412,6 +412,9 @@ def _check_closure(export: Export, report: Report, target: TargetCompany = None)
 
 def _check_invoice_view(export: Export, report: Report):
 	for voucher in export.vouchers:
+		# A stock journal is nothing but stock lines, and is no invoice.
+		if voucher.stock_only:
+			continue
 		if voucher.inventory and not voucher.is_invoice:
 			report.add(
 				REJECTS,
@@ -1239,6 +1242,33 @@ def _check_registration_type(export: Export, report: Report):
 		)
 
 
+def _check_gstin(export: Export, report: Report):
+	"""A GSTIN Tally will take as given and the GST network will not.
+
+	Tally does not validate a party's GSTIN, so a mistyped digit, a PAN in the
+	GSTIN field or a number registered in another state imports cleanly and is
+	found later, as an invoice the buyer cannot claim. The rules are in
+	`gstin.py`; each address is reported once, under the ledger or voucher that
+	carries it.
+	"""
+	from tally_connector.tally.gstin import problems
+
+	seen = set()
+	for subject, address in _every_address(export):
+		key = (subject, address.gstin)
+		if not address.gstin or key in seen:
+			continue
+		seen.add(key)
+		for problem in problems(address.gstin, address.state):
+			report.add(
+				WRONG,
+				"gstin",
+				subject,
+				problem,
+				"(Tally imports it as given; the GST returns will not match)",
+			)
+
+
 def _check_state_is_indian(export: Export, report: Report):
 	"""A state may be named only on an address Tally will place in India.
 
@@ -1303,6 +1333,7 @@ CHECKS = (
 	_check_ledger_parents,
 	_check_stock_item_parents,
 	_check_registration_type,
+	_check_gstin,
 	_check_state_is_indian,
 	_check_unit_symbols,
 	_check_reserved_names,
