@@ -108,11 +108,13 @@
 			</div>
 
 			<div v-if="report.renamed_parties?.length" class="mt-6">
-				<h2 class="mb-1 text-base-semibold text-ink-gray-8">Parties with a ledger of another name</h2>
+				<h2 class="mb-1 text-base-semibold text-ink-gray-8">
+					Parties with a ledger of another name
+				</h2>
 				<p class="mb-2 text-p-sm text-ink-gray-6">
-					Tally holds one ledger per name. These parties share theirs with another party or with
-					an account, so each has a ledger of its own under the name shown. Nothing is wrong;
-					this is where to find them in Tally.
+					Tally holds one ledger per name. These parties share theirs with another party
+					or with an account, so each has a ledger of its own under the name shown.
+					Nothing is wrong; this is where to find them in Tally.
 				</p>
 				<div class="overflow-x-auto rounded-4 border border-outline-gray-2">
 					<table class="w-full text-p-sm">
@@ -133,9 +135,13 @@
 							>
 								<td class="px-3 py-1.5 text-ink-gray-8">
 									{{ row.wanted }}
-									<span class="text-ink-gray-5">· {{ row.party_type }} {{ row.party }}</span>
+									<span class="text-ink-gray-5"
+										>· {{ row.party_type }} {{ row.party }}</span
+									>
 								</td>
-								<td class="px-3 py-1.5 font-mono text-p-xs text-ink-gray-8">{{ row.ledger }}</td>
+								<td class="px-3 py-1.5 font-mono text-p-xs text-ink-gray-8">
+									{{ row.ledger }}
+								</td>
 								<td class="px-3 py-1.5 text-ink-gray-6">{{ row.shared_with }}</td>
 							</tr>
 						</tbody>
