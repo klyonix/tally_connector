@@ -496,6 +496,16 @@ Import masters, read the summary, and only then import vouchers.
 happens, both fall back to their **item code**, which is the only thing ERPNext
 holds that tells them apart.
 
+**Tally holds one ledger per name.** It compares names without case or
+punctuation, so a customer and a supplier both called *Acme Industries*, two
+customers called *Acme Industries* and *ACME-Industries*, or a party named like
+an account, would be one ledger in Tally carrying both. Each gets its own. The
+first keeps the name, customers before suppliers before employees and the
+oldest record first, so a ledger already in Tally keeps its history. A party of
+another kind is told apart by its kind, `Acme Industries (Supplier)`, and a
+second of the same kind by its id. **Validation** lists every party whose
+ledger is not called what the party is.
+
 **A Journal excludes cash and bank ledgers** unless *Allow Cash Accounts in
 Journals* is on. So money moving between cash and bank is a **Contra**, money in
 is a **Receipt**, money out is a **Payment**, and only what touches neither is a
