@@ -932,7 +932,9 @@ def target_company(ask_tally=True):
 		target.snapshot = snapshot if snapshot.anything_known() else None
 		target.duplicate_guard = conn.voucher_type_details() or {}
 		target.voucher_types = set(target.duplicate_guard)
-		target.books_from, target.period_to = conn.company_period()
+		facts = conn.company_facts()
+		target.books_from, target.period_to = facts.get("books_from"), facts.get("period_to")
+		target.integrated = facts.get("integrated")
 		target.known = bool(target.voucher_types or target.books_from)
 	except Exception:
 		frappe.log_error(frappe.get_traceback(), "Tally Connector: company probe")

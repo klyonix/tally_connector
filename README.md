@@ -305,6 +305,14 @@ Import masters, read the summary, and only then import vouchers.
 happens, both fall back to their **item code**, which is the only thing ERPNext
 holds that tells them apart.
 
+**A company that integrates accounts with inventory takes no line on a stock
+ledger.** It values stock from its items and refuses any voucher line on a
+ledger under Stock-in-Hand, which is what the journals built for Stock Entries,
+Purchase Receipts and other stock documents post to. **Ask Tally** reads whether
+the company is integrated, and Validation names every such ledger before Tally
+refuses it. Either switch the integration off in that company, or keep those
+documents out of the export.
+
 **A Journal excludes cash and bank ledgers** unless *Allow Cash Accounts in
 Journals* is on. So money moving between cash and bank is a **Contra**, money in
 is a **Receipt**, money out is a **Payment**, and only what touches neither is a
