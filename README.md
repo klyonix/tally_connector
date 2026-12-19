@@ -337,6 +337,12 @@ Journal posts to no ledger, so the money of these documents still travels on the
 journals above and every ledger stays exact. It is the one inventory voucher
 whose shape has been measured on a live TallyPrime.
 
+With the same setting, each stock item carries its **opening stock**: what it
+held the day before the export's first voucher, the same date the ledgers'
+opening balances are taken at, by warehouse when godowns are on. An export with
+no From date sends no openings, because every movement since the books began is
+in it.
+
 Purchase Receipts and Delivery Notes are not sent as notes. Their stock moves in
 Tally with the invoice that bills them, which carries its items; sending the note
 too would move it twice unless Tally ties the invoice to the note by a tracking

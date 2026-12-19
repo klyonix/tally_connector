@@ -131,6 +131,24 @@ class TestACountGoesAsTheDifference(IntegrationTestCase):
 		self.assertEqual((line.quantity, line.coming_in), (D("2"), False))
 		self.assertEqual(line.amount, D("200.00"))
 
+	def test_the_opening_is_what_the_last_row_before_the_date_left(self):
+		"""Six counted on the third, worth six hundred: held, so negative."""
+		from tally_connector.tally.extract.masters import _opening_stock
+
+		frappe.db.set_value(
+			"Stock Ledger Entry",
+			{"voucher_no": "COUNT-PROBE-DOWN"},
+			"stock_value",
+			600,
+			update_modified=False,
+		)
+		opening = _opening_stock(self.company, "2026-04-04", godowns=True)
+		mine = [row for row in opening.get(self.item, []) if row[0] and "Count Probe Store" in row[0]]
+		self.assertEqual([(q, v) for _g, q, v in mine], [(D("6"), D("-600.00"))])
+		before = _opening_stock(self.company, "2026-04-02", godowns=True)
+		mine = [row for row in before.get(self.item, []) if row[0] and "Count Probe Store" in row[0]]
+		self.assertEqual([q for _g, q, _v in mine], [D("5")])
+
 
 class TestTheSwitch(IntegrationTestCase):
 	def setUp(self):

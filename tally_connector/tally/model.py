@@ -389,6 +389,17 @@ class StockItem:
 	# of this one - which is how india_compliance models it too. `None` means
 	# ERPNext has no rate for this item, which is a different thing from nought.
 	gst_rate: Decimal | None = None
+	# What was held before the export's first voucher, by location: a list of
+	# (godown or None, quantity, value). The value is Tally's sign, negative
+	# for stock held, which is how a live TallyPrime reads it back. Empty means
+	# no opening is sent.
+	opening: list[tuple[str | None, Decimal, Decimal]] = field(default_factory=list)
+
+	def opening_quantity(self) -> Decimal:
+		return sum((q for _g, q, _v in self.opening), Decimal("0"))
+
+	def opening_value(self) -> Decimal:
+		return sum((v for _g, _q, v in self.opening), Decimal("0"))
 
 
 @dataclass
