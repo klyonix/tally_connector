@@ -58,7 +58,7 @@ GROUPS = {
 		"gst_output_ledger",
 		"gst_input_ledger",
 	),
-	"sync": ("enable_auto_sync", "auto_sync_interval", "bank_recon_master"),
+	"sync": ("enable_auto_sync", "auto_sync_interval", "bank_recon_master", "inbox_from_date"),
 }
 
 WRITABLE = tuple(f for fields in GROUPS.values() for f in fields)

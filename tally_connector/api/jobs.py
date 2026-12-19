@@ -82,6 +82,21 @@ IMPORT_STAGES = (
 	"Completed",
 )
 
+# Moving a company's books out of Tally is an import with stages of its own,
+# so the screen names the work that is actually happening.
+MOVE_STAGES = (
+	"Queued",
+	"Preparing",
+	"Reading Files",
+	"Checking",
+	"Making Accounts",
+	"Making Parties",
+	"Posting Balances",
+	"Reconciling",
+	"Completed",
+)
+MOVE = "Move from Tally"
+
 TERMINAL = ("Success", "Failed", "Partial", "Cancelled")
 
 # How long a job may go without writing anything before it is reported as
@@ -289,7 +304,13 @@ def _row(doc, kind):
 		"name": doc.name,
 		"kind": kind,
 		"doctype": "Tally Export Log" if kind == "export" else "Tally Import Log",
-		"stages": list(EXPORT_STAGES if kind == "export" else IMPORT_STAGES),
+		"stages": list(
+			EXPORT_STAGES
+			if kind == "export"
+			else MOVE_STAGES
+			if doc.get("import_type") == MOVE
+			else IMPORT_STAGES
+		),
 		"title": doc.get("export_type") or doc.get("import_type") or "",
 		"company": doc.get("company") or "",
 		"status": doc.status,
@@ -456,6 +477,11 @@ def detail(name: str, kind: str = "export"):
 	row["tally_response"] = (
 		frappe.db.get_value(row["doctype"], name, "tally_response")
 		if row["doctype"] == "Tally Export Log"
+		else None
+	)
+	row["result"] = (
+		frappe.parse_json(frappe.db.get_value(row["doctype"], name, "summary") or "null")
+		if row["doctype"] == "Tally Import Log"
 		else None
 	)
 	return row
