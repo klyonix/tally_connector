@@ -6,6 +6,10 @@ welcome, from anyone. Everyone taking part agrees to the
 
 ## Before you start
 
+- **New to the connector?** The [website](https://klyonix.com/tally/) explains what it does and
+  [the rules Tally enforces](https://klyonix.com/tally/#rules). Much of what looks fussy in the
+  code is one of those rules at work, so read them before changing what is sent.
+
 - **A fix or a small improvement:** open the pull request directly.
 - **A new feature, or a change to how the connector talks to Tally:** open an
   issue first and say what you have in mind. A maintainer will say whether it

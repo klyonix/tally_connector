@@ -8,6 +8,9 @@ Tally imports, and checks them against Tally's rules **before** you find out fro
 Tally's event log - which aborts an import at the first line it cannot parse and
 reports only that line.
 
+**Website: [klyonix.com/tally](https://klyonix.com/tally/)** - how it works, how to install it, Tally's
+rules, the known limits and [answers to common questions](https://klyonix.com/tally/#faq), on one page.
+
 > The company name in the screenshots is ours. **Every figure in them is
 > invented** - the counts, dates, amounts and document numbers are a demo
 > dataset, not anybody's books.
@@ -489,7 +492,8 @@ own permissions rather than defaulted from whatever the database returns first.
 ## Things worth knowing
 
 These are Tally's rules, learned the hard way. They explain most of what the app
-does that looks fussy.
+does that looks fussy. The website keeps
+[the same rules in plain language](https://klyonix.com/tally/#rules).
 
 **Tally has no upsert.** Importing the same file twice with `Create` adds a
 second voucher; `Alter` fails on a voucher Tally has never seen. Neither is right
@@ -586,10 +590,14 @@ made, so a receipt clears the bill exactly.
 - **TDS is booked net.** ERPNext credits the supplier gross and debits the
   deduction back on the same account; this posts the net once. Same ledger, same
   net, same outstanding - a presentation difference, not an accounting one.
-- **The whole XML is built in memory** before it is written. About 18 MB at
-  10,000 vouchers. Fine at any realistic size; it is not a streaming writer.
+- **Memory grows with the vouchers validated.** The export is written, read back
+  and split a record at a time, but the validator holds a model of every voucher
+  it checks: 26,000 vouchers peak at about 360 MB, 52,000 at about 550 MB. Export
+  a very large company a year at a time if its worker has less.
 - **Cancelled documents are never exported**, and no submitted document is
   silently dropped - both are asserted against ERPNext's own general ledger.
+
+The website lists [the limits that matter to someone choosing it](https://klyonix.com/tally/#limits).
 
 ---
 
@@ -637,8 +645,9 @@ Tally-specific facts discovered along the way are recorded in
 
 Changes reach `develop` through pull requests, one feature or fix each, with
 conventional commit titles. See [CONTRIBUTING](.github/CONTRIBUTING.md), and
-[SECURITY](SECURITY.md) for reporting a vulnerability privately.
+[SECURITY](SECURITY.md) for reporting a vulnerability privately. The website's
+[Contribute section](https://klyonix.com/tally/#contribute) is the short version.
 
 ---
 
-[AGPL-3.0](LICENSE) · [KlyONIX Tech](https://klyonix.com)
+[AGPL-3.0](LICENSE) · [Website](https://klyonix.com/tally/) · [KlyONIX Tech](https://klyonix.com)
