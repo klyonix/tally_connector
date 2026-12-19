@@ -13,7 +13,9 @@
 					v-for="slot in slots"
 					:key="slot.key"
 					class="rounded-4 border border-dashed p-4"
-					:class="slot.dragging ? 'border-brand-400 bg-brand-50' : 'border-outline-gray-2'"
+					:class="
+						slot.dragging ? 'border-brand-400 bg-brand-50' : 'border-outline-gray-2'
+					"
 					@dragover.prevent="slot.dragging = true"
 					@dragleave.prevent="slot.dragging = false"
 					@drop.prevent="onDrop(slot, $event)"
@@ -49,12 +51,17 @@
 				<div class="w-[10rem]">
 					<FormControl type="date" label="Balances as on" v-model="asOn" />
 				</div>
-				<FormControl type="checkbox" label="Make addresses for parties" v-model="withAddresses" />
+				<FormControl
+					type="checkbox"
+					label="Make addresses for parties"
+					v-model="withAddresses"
+				/>
 			</div>
 			<p class="mt-2.5 text-p-xs text-ink-gray-5">
-				Into <b class="text-ink-gray-7">{{ app.company || 'no company chosen' }}</b>, from the
-				company switcher. It has to be a company with nothing in its ledger yet. With a day
-				book, the balances are carried to its last day, which is filled in for you.
+				Into <b class="text-ink-gray-7">{{ app.company || 'no company chosen' }}</b
+				>, from the company switcher. It has to be a company with nothing in its ledger yet.
+				With a day book, the balances are carried to its last day, which is filled in for
+				you.
 			</p>
 
 			<div class="mt-4 flex flex-wrap items-center gap-2">
@@ -83,7 +90,9 @@
 					:key="tile.label"
 					class="rounded-4 border border-outline-gray-2 p-3"
 				>
-					<p class="text-p-xs uppercase tracking-wide text-ink-gray-5">{{ tile.label }}</p>
+					<p class="text-p-xs uppercase tracking-wide text-ink-gray-5">
+						{{ tile.label }}
+					</p>
 					<p class="kx-nums mt-1 text-lg-semibold text-ink-gray-9">{{ tile.value }}</p>
 					<p class="mt-0.5 text-p-xs text-ink-gray-5">{{ tile.hint }}</p>
 				</div>
@@ -95,7 +104,10 @@
 					<dd class="text-ink-gray-8">
 						{{ preview.source.masters || 'The masters file does not say' }}
 						<span
-							v-if="preview.source.vouchers && preview.source.vouchers !== preview.source.masters"
+							v-if="
+								preview.source.vouchers &&
+								preview.source.vouchers !== preview.source.masters
+							"
 							class="ml-1 text-ink-red-6"
 						>
 							and the day book is from {{ preview.source.vouchers }}
@@ -118,7 +130,11 @@
 					</dd>
 					<dt class="text-ink-gray-5">Balances total</dt>
 					<dd class="kx-nums text-ink-gray-8">
-						{{ Number(preview.trial_balance) === 0 ? 'Nought, as they should' : drcr(preview.trial_balance) }}
+						{{
+							Number(preview.trial_balance) === 0
+								? 'Nought, as they should'
+								: drcr(preview.trial_balance)
+						}}
 					</dd>
 				</dl>
 			</section>
@@ -144,19 +160,29 @@
 					>
 						<div class="flex flex-wrap items-center gap-2">
 							<Badge
-								:theme="row.severity === 'blocking' ? 'red' : row.severity === 'warning' ? 'orange' : 'gray'"
+								:theme="
+									row.severity === 'blocking'
+										? 'red'
+										: row.severity === 'warning'
+										? 'orange'
+										: 'gray'
+								"
 								variant="subtle"
 								:label="severityLabel(row.severity)"
 							/>
 							<span class="font-medium text-ink-gray-8">{{ row.check }}</span>
-							<span class="kx-nums text-ink-gray-5">× {{ formatNumber(row.count) }}</span>
+							<span class="kx-nums text-ink-gray-5"
+								>× {{ formatNumber(row.count) }}</span
+							>
 						</div>
 						<ul class="mt-2 flex flex-col gap-1 text-ink-gray-7">
 							<li v-for="(ex, i) in row.examples" :key="i">
-								<span class="font-medium">{{ ex.subject }}</span>: {{ ex.detail }}
+								<span class="font-medium">{{ ex.subject }}</span
+								>: {{ ex.detail }}
 							</li>
 							<li v-if="row.count > row.examples.length" class="text-ink-gray-5">
-								and {{ formatNumber(row.count - row.examples.length) }} more like these
+								and {{ formatNumber(row.count - row.examples.length) }} more like
+								these
 							</li>
 						</ul>
 					</li>
@@ -166,8 +192,8 @@
 			<section v-if="preview.top_groups.length" class="mb-6">
 				<h2 class="mb-1 text-base-semibold text-ink-gray-8">Where the chart lands</h2>
 				<p class="mb-2 text-p-sm text-ink-gray-6">
-					Tally's primary groups and the ERPNext root each goes under, read from the group's
-					own nature in Tally rather than its name.
+					Tally's primary groups and the ERPNext root each goes under, read from the
+					group's own nature in Tally rather than its name.
 				</p>
 				<div class="overflow-x-auto rounded-4 border border-outline-gray-2">
 					<table class="w-full text-p-sm">
@@ -188,7 +214,9 @@
 							>
 								<td class="px-3 py-1.5 text-ink-gray-8">{{ g.name }}</td>
 								<td class="px-3 py-1.5 text-ink-gray-7">{{ g.root_type }}</td>
-								<td class="px-3 py-1.5 text-ink-gray-6">{{ g.account_type || '-' }}</td>
+								<td class="px-3 py-1.5 text-ink-gray-6">
+									{{ g.account_type || '-' }}
+								</td>
 							</tr>
 						</tbody>
 					</table>
@@ -199,7 +227,9 @@
 		<section v-if="job" class="mb-6 rounded-4 border border-outline-gray-2 p-4">
 			<JobProgress :job="job" />
 			<div class="mt-3 flex flex-wrap gap-2">
-				<Button size="sm" variant="subtle" @click="jobsStore.focus(job)">View details</Button>
+				<Button size="sm" variant="subtle" @click="jobsStore.focus(job)"
+					>View details</Button
+				>
 			</div>
 
 			<template v-if="result">
@@ -209,8 +239,8 @@
 				>
 					The move stopped: {{ result.error }}
 					<span v-if="result.created?.length">
-						It had made {{ formatNumber(result.created.length) }} records by then, which are
-						listed on the log in the order they were made.
+						It had made {{ formatNumber(result.created.length) }} records by then, which
+						are listed on the log in the order they were made.
 					</span>
 				</p>
 				<template v-else>
@@ -255,9 +285,15 @@
 									class="border-t border-outline-gray-1"
 								>
 									<td class="px-3 py-1.5 text-ink-gray-8">{{ row.ledger }}</td>
-									<td class="kx-nums px-3 py-1.5 text-right">{{ drcr(row.tally) }}</td>
-									<td class="kx-nums px-3 py-1.5 text-right">{{ drcr(row.erpnext) }}</td>
-									<td class="kx-nums px-3 py-1.5 text-right font-medium text-ink-red-6">
+									<td class="kx-nums px-3 py-1.5 text-right">
+										{{ drcr(row.tally) }}
+									</td>
+									<td class="kx-nums px-3 py-1.5 text-right">
+										{{ drcr(row.erpnext) }}
+									</td>
+									<td
+										class="kx-nums px-3 py-1.5 text-right font-medium text-ink-red-6"
+									>
 										{{ drcr(row.difference) }}
 									</td>
 								</tr>
@@ -289,7 +325,15 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { Badge, Button, Dialog, ErrorMessage, FileUploadHandler, FormControl, toast } from 'frappe-ui'
+import {
+	Badge,
+	Button,
+	Dialog,
+	ErrorMessage,
+	FileUploadHandler,
+	FormControl,
+	toast,
+} from 'frappe-ui'
 
 import JobProgress from '@/components/JobProgress.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -344,43 +388,80 @@ const confirming = ref(false)
 
 const job = computed(() => (jobName.value ? jobsStore.get(jobName.value, 'import') : null))
 const inputs = computed(() =>
-	JSON.stringify([app.company, masters.url, dayBook.url, masters.file?.name, dayBook.file?.name, asOn.value]),
+	JSON.stringify([
+		app.company,
+		masters.url,
+		dayBook.url,
+		masters.file?.name,
+		dayBook.file?.name,
+		asOn.value,
+	])
 )
 const stale = computed(() => previewedWith.value !== inputs.value)
 const canStart = computed(() => preview.value?.can_import && !stale.value && !starting.value)
-const accountCount = computed(() => (preview.value ? preview.value.counts.groups + preview.value.counts.ledgers : 0))
-const partyCount = computed(() => (preview.value ? preview.value.counts.customers + preview.value.counts.suppliers : 0))
+const accountCount = computed(() =>
+	preview.value ? preview.value.counts.groups + preview.value.counts.ledgers : 0
+)
+const partyCount = computed(() =>
+	preview.value ? preview.value.counts.customers + preview.value.counts.suppliers : 0
+)
 
 const tiles = computed(() => {
 	const c = preview.value?.counts || {}
 	return [
-		{ label: 'Accounts', value: formatNumber(accountCount.value), hint: `${formatNumber(c.groups)} groups, ${formatNumber(c.ledgers)} ledgers` },
-		{ label: 'Customers', value: formatNumber(c.customers), hint: 'From the ledgers under Sundry Debtors' },
-		{ label: 'Suppliers', value: formatNumber(c.suppliers), hint: 'From the ledgers under Sundry Creditors' },
-		{ label: 'Balances', value: formatNumber(c.balances), hint: preview.value?.as_on ? `As on ${preview.value.as_on}` : 'Choose a date' },
+		{
+			label: 'Accounts',
+			value: formatNumber(accountCount.value),
+			hint: `${formatNumber(c.groups)} groups, ${formatNumber(c.ledgers)} ledgers`,
+		},
+		{
+			label: 'Customers',
+			value: formatNumber(c.customers),
+			hint: 'From the ledgers under Sundry Debtors',
+		},
+		{
+			label: 'Suppliers',
+			value: formatNumber(c.suppliers),
+			hint: 'From the ledgers under Sundry Creditors',
+		},
+		{
+			label: 'Balances',
+			value: formatNumber(c.balances),
+			hint: preview.value?.as_on ? `As on ${preview.value.as_on}` : 'Choose a date',
+		},
 	]
 })
 
 function severityLabel(severity: string) {
-	return severity === 'blocking' ? 'Stops the move' : severity === 'warning' ? 'Worth a look' : 'Note'
+	return severity === 'blocking'
+		? 'Stops the move'
+		: severity === 'warning'
+		? 'Worth a look'
+		: 'Note'
 }
 
 function drcr(value: string | number | null | undefined) {
 	const n = Number(value)
 	if (value === null || value === undefined || Number.isNaN(n)) return '-'
 	if (n === 0) return '0.00'
-	const text = Math.abs(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+	const text = Math.abs(n).toLocaleString('en-IN', {
+		minimumFractionDigits: 2,
+		maximumFractionDigits: 2,
+	})
 	return `${text} ${n < 0 ? 'Dr' : 'Cr'}`
 }
 
 function formatSize(bytes: number) {
-	return bytes >= 1 << 20 ? `${(bytes / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+	return bytes >= 1 << 20
+		? `${(bytes / (1 << 20)).toFixed(1)} MB`
+		: `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
 function take(slot: Slot, f: File | undefined | null) {
 	if (!f) return
 	if (!/\.(xml|zip)$/i.test(f.name)) {
-		error.value = 'That is not an export. Tally writes .xml, and a .zip holding one is read too.'
+		error.value =
+			'That is not an export. Tally writes .xml, and a .zip holding one is read too.'
 		return
 	}
 	error.value = ''
@@ -405,7 +486,10 @@ function clear(slot: Slot) {
 
 async function upload(slot: Slot) {
 	if (slot.url || !slot.file) return slot.url
-	const doc = await new FileUploadHandler().upload(slot.file, { private: true, folder: 'Home/Attachments' })
+	const doc = await new FileUploadHandler().upload(slot.file, {
+		private: true,
+		folder: 'Home/Attachments',
+	})
 	slot.url = doc.file_url
 	return slot.url
 }
@@ -462,12 +546,17 @@ watch(
 	async (running, was) => {
 		if (running === false && was !== false && jobName.value) {
 			try {
-				const row = await api('tally_connector.api.jobs.detail', { name: jobName.value, kind: 'import' })
-				result.value = row.result || { error: row.error || 'The move finished without a result.' }
+				const row = await api('tally_connector.api.jobs.detail', {
+					name: jobName.value,
+					kind: 'import',
+				})
+				result.value = row.result || {
+					error: row.error || 'The move finished without a result.',
+				}
 			} catch (e) {
 				error.value = errorMessage(e)
 			}
 		}
-	},
+	}
 )
 </script>
