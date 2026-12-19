@@ -374,6 +374,34 @@ def _emitter(resolution):
 	return action
 
 
+def _rate_of(value: Decimal, quantity: Decimal, unit: str) -> str:
+	rate = abs(value) / quantity if quantity else Decimal("0")
+	return f"{money(rate):.2f}/{unit}"
+
+
+def _opening_stock(el, item):
+	"""What the item held before the first voucher, in total and by location.
+
+	`OPENINGVALUE` negative is stock held: a live TallyPrime shows -50.00 sent
+	as 50.00, and +50.00 as (-)50.00. The total and the locations are both
+	sent, and add up, because which of the two Tally reads when both are there
+	has not been measured, and sending ones that agree leaves nothing to choose
+	between. Batches are not kept, so every row is Tally's primary batch.
+	"""
+	unit = item.base_unit
+	quantity, value = item.opening_quantity(), item.opening_value()
+	_sub(el, "OPENINGBALANCE", _qty(quantity, unit))
+	_sub(el, "OPENINGRATE", _rate_of(value, quantity, unit))
+	_sub(el, "OPENINGVALUE", _amount(value))
+	for godown, q, v in item.opening:
+		batch = etree.SubElement(el, "BATCHALLOCATIONS.LIST")
+		_sub(batch, "GODOWNNAME", godown or "Main Location")
+		_sub(batch, "BATCHNAME", "Primary Batch")
+		_sub(batch, "OPENINGBALANCE", _qty(q, unit))
+		_sub(batch, "OPENINGRATE", _rate_of(v, q, unit))
+		_sub(batch, "OPENINGVALUE", _amount(v))
+
+
 def render_masters(
 	company: str, masters: Masters, duplicates: str = DUP_NONE, resolution=None, out=None
 ) -> str:
@@ -466,6 +494,8 @@ def render_masters(
 			hsn = _dated(el, "HSNDETAILS.LIST", masters.applicable_from)
 			_sub(hsn, "SRCOFHSNDETAILS", "Specify Details Here")
 			_sub(hsn, "HSNCODE", item.hsn_code)
+		if item.opening:
+			_opening_stock(el, item)
 		_sub(el, "ISDELETED", "No")
 
 	for ledger in masters.ledgers:

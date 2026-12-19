@@ -15,7 +15,7 @@ from lxml import etree
 
 from tally_connector.tally.model import Export, InventoryLine, Masters, StockItem, Unit, Voucher
 from tally_connector.tally.read import read_vouchers
-from tally_connector.tally.render import render_vouchers
+from tally_connector.tally.render import render_masters, render_vouchers
 from tally_connector.tally.validate import validate
 
 D = Decimal
@@ -127,6 +127,37 @@ class TestReadBackAndChecked(unittest.TestCase):
 		checks = {f.check for f in report.findings}
 		for check in ("invoice view", "balance", "stock ledger"):
 			self.assertNotIn(check, checks)
+
+
+class TestOpeningStock(unittest.TestCase):
+	"""What an item held before the first voucher, on its master."""
+
+	def _item_el(self, opening):
+		masters = Masters(
+			units=[Unit(symbol="Kgs")],
+			stock_items=[StockItem(name="Cotton Yarn", base_unit="Kgs", opening=opening)],
+		)
+		root = etree.fromstring(render_masters("Demo Traders Pvt Ltd", masters).encode("utf-8"))
+		return next(root.iter("STOCKITEM"))
+
+	def test_the_total_and_each_location_add_up(self):
+		el = self._item_el([("Stores", D("40"), D("-1200.00")), ("Factory Floor", D("15"), D("-450.00"))])
+		self.assertEqual(el.findtext("OPENINGBALANCE"), "55.00 Kgs")
+		self.assertEqual(el.findtext("OPENINGVALUE"), "-1650.00")
+		self.assertEqual(el.findtext("OPENINGRATE"), "30.00/Kgs")
+		rows = el.findall("BATCHALLOCATIONS.LIST")
+		self.assertEqual([r.findtext("GODOWNNAME") for r in rows], ["Stores", "Factory Floor"])
+		self.assertEqual([r.findtext("OPENINGBALANCE") for r in rows], ["40.00 Kgs", "15.00 Kgs"])
+
+	def test_held_stock_is_negative_the_way_tally_reads_it(self):
+		el = self._item_el([(None, D("10"), D("-300.00"))])
+		self.assertEqual(el.findtext("OPENINGVALUE"), "-300.00")
+		self.assertEqual(el.findtext("BATCHALLOCATIONS.LIST/GODOWNNAME"), "Main Location")
+
+	def test_no_opening_sends_none(self):
+		el = self._item_el([])
+		self.assertIsNone(el.find("OPENINGBALANCE"))
+		self.assertIsNone(el.find("BATCHALLOCATIONS.LIST"))
 
 
 if __name__ == "__main__":
