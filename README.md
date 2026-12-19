@@ -222,6 +222,7 @@ be open with the company loaded.
 | **Ledger balances** | For every ledger the export touches, did it move in Tally by what the vouchers say? A difference is a voucher missing, posted to another ledger, rounded differently, or keyed in Tally by hand. |
 | **Missing from Tally** | Which documents in the period have no voucher of their number in Tally's Day Book. |
 | **Withdrawn, still in Tally** | Which documents ERPNext has cancelled or amended since Tally received them, for a person to settle in Tally. |
+| **Stock** | Does each stock item hold the same quantity in Tally as in ERPNext on the To date? |
 
 Ledgers are compared by **movement**, not balance: the closing balance at the
 end of the period less the closing balance the day before it begins, or less
@@ -229,6 +230,12 @@ the opening balance when there is no From date. A ledger's opening position
 depends on everything before the export began; its movement over the period
 depends only on the vouchers in it, which are the vouchers this connector
 sends. Anything under a paisa is not a difference; a paisa is.
+
+**Stock** holds each stock item's quantity at the end of the To date in Tally
+against ERPNext's, across every warehouse, matched the way Tally matches names. A
+difference is a movement Tally has not been sent, or stock moved in Tally by hand.
+Values are held to a paisa by size, because the sign Tally gives a closing stock
+value has not been measured.
 
 A ledger kept in a foreign currency is compared in the company's currency.
 Tally writes both figures for it, `-$8500.00 @ ₹ 83/$ = -₹ 705500.00`, and the

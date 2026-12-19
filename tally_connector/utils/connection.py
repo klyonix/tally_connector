@@ -302,7 +302,7 @@ class TallyConnector:
 <HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection_id}</ID></HEADER>
 <BODY><DESC><STATICVARIABLES>
 <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
-<SVCURRENTCOMPANY>{self.company or ""}</SVCURRENTCOMPANY>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
 </STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="{collection_id}" ISMODIFY="No" ISFIXED="No">
 <TYPE>{type_name}</TYPE>{fields}
@@ -416,7 +416,7 @@ class TallyConnector:
 <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
 <SVFROMDATE TYPE="Date">{stamp(str(from_date))}</SVFROMDATE>
 <SVTODATE TYPE="Date">{stamp(str(to_date))}</SVTODATE>
-<SVCURRENTCOMPANY>{self.company or ""}</SVCURRENTCOMPANY>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
 </STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="KXVouchers" ISMODIFY="No">
 <TYPE>Voucher</TYPE>
@@ -589,7 +589,7 @@ class TallyConnector:
 <BODY><DESC><STATICVARIABLES>
 <SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
 <SVTODATE TYPE="Date">{stamp}</SVTODATE>
-<SVCURRENTCOMPANY>{self.company or ""}</SVCURRENTCOMPANY>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
 </STATICVARIABLES>
 <TDL><TDLMESSAGE><COLLECTION NAME="KXLedgerBalances" ISMODIFY="No">
 <TYPE>Ledger</TYPE>
@@ -600,6 +600,33 @@ class TallyConnector:
 		if not ok:
 			return None
 		return parse_balances(body)
+
+	def stock_balances(self, as_of):
+		"""{stock item name: {"quantity", "value"}} as at `as_of`, or None.
+
+		Read-only, the same way the ledger balances are read: Tally's own stock
+		item collection, closing figures as at the date in SVTODATE. None is
+		never read as a company with no stock.
+		"""
+		from tally_connector.tally.reconcile import parse_stock
+
+		stamp = str(as_of).replace("-", "")
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>KXStockBalances</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVTODATE TYPE="Date">{stamp}</SVTODATE>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE><COLLECTION NAME="KXStockBalances" ISMODIFY="No">
+<TYPE>StockItem</TYPE>
+<FETCH>Name,ClosingBalance,ClosingValue</FETCH>
+</COLLECTION></TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok:
+			return None
+		return parse_stock(body)
 
 	def voucher_types(self):
 		"""Names of the voucher types the target company has."""

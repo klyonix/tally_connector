@@ -1139,6 +1139,66 @@ def preflight(
 	}
 
 
+def _stock_on(company, as_of):
+	"""Each stock item's quantity and value in ERPNext at the end of `as_of`, by Tally name.
+
+	The last stock ledger row on or before the date, in each warehouse, holds
+	what that warehouse had after it, a count as well as a movement; the
+	warehouses are summed, because Tally's own figure for an item is across
+	every location.
+	"""
+	from decimal import Decimal
+
+	from frappe.utils import flt
+
+	from tally_connector.tally.extract.naming import stock_item_name
+
+	rows = frappe.get_all(
+		"Stock Ledger Entry",
+		filters={"company": company, "is_cancelled": 0, "posting_date": ["<=", as_of]},
+		fields=["item_code", "warehouse", "qty_after_transaction", "stock_value"],
+		order_by="item_code asc, warehouse asc, posting_datetime desc, creation desc",
+		limit_page_length=0,
+	)
+	last = {}
+	for row in rows:
+		last.setdefault((row.item_code, row.warehouse), row)
+	out = {}
+	for (item, _warehouse), row in last.items():
+		name = stock_item_name(item)
+		quantity, value = out.get(name, (Decimal("0"), Decimal("0")))
+		out[name] = (
+			quantity + Decimal(str(flt(row.qty_after_transaction))),
+			value + Decimal(str(flt(row.stock_value, 2))),
+		)
+	return out
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def reconcile_stock(to_date: str | None = None, company: str | None = None):
+	"""Each stock item's quantity on a date, in Tally against ERPNext. Read-only on both sides.
+
+	Quantities carry the comparison; values are held to a paisa by size, since
+	the sign Tally gives a closing stock value has not been measured.
+	"""
+	_require(EXPORT_ROLES)
+	from frappe.utils import getdate
+
+	from tally_connector.tally.reconcile import compare_stock
+
+	company = _resolve_company(company)
+	as_of = getdate(to_date or today())
+	tally = TallyConnector().stock_balances(as_of)
+	if tally is None:
+		return {
+			"success": False,
+			"company": company,
+			"error": "Tally did not answer with its stock, so nothing is compared on a guess.",
+		}
+	result = compare_stock(_stock_on(company, as_of), tally)
+	return {"success": True, "company": company, "to_date": str(as_of), **result.to_dict()}
+
+
 @frappe.whitelist(methods=["GET", "POST"])
 def verify_in_tally(from_date: str | None = None, to_date: str | None = None, company: str | None = None):
 	"""What ERPNext sent, what Tally holds, and what is missing, by name.

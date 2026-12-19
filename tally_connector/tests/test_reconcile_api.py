@@ -73,3 +73,37 @@ class TestReconcilingBalances(IntegrationTestCase):
 		with patch.object(TallyConnector, "ledger_balances", balances):
 			export_api.reconcile_balances(from_date="2026-04-01", to_date="2026-06-30", company=self.company)
 		self.assertEqual(dates, ["2026-06-30", "2026-03-31"])
+
+
+class TestReconcilingStock(IntegrationTestCase):
+	@classmethod
+	def setUpClass(cls):
+		super().setUpClass()
+		cls.company = frappe.db.get_value("Stock Ledger Entry", {"is_cancelled": 0}, "company")
+		if not cls.company:
+			raise cls.skipTest(cls, "nothing has moved stock here")
+		cls.held = export_api._stock_on(cls.company, frappe.utils.today())
+
+	def _run(self, answer):
+		with patch.object(TallyConnector, "stock_balances", return_value=answer):
+			return export_api.reconcile_stock(company=self.company)
+
+	def test_a_tally_holding_what_erpnext_holds_matches(self):
+		answer = {name: {"quantity": q, "value": -v} for name, (q, v) in self.held.items()}
+		result = self._run(answer)
+		self.assertTrue(result["success"])
+		self.assertEqual(result["rows"], [])
+
+	def test_an_item_tally_holds_more_of_is_listed(self):
+		if not self.held:
+			self.skipTest("no item has a stock ledger here")
+		name, (quantity, value) = next(iter(self.held.items()))
+		answer = {n: {"quantity": q, "value": -v} for n, (q, v) in self.held.items()}
+		answer[name] = {"quantity": quantity + 1, "value": -value}
+		rows = self._run(answer)["rows"]
+		self.assertEqual([r["item"] for r in rows], [name])
+
+	def test_no_answer_compares_nothing(self):
+		result = self._run(None)
+		self.assertFalse(result["success"])
+		self.assertIn("did not answer", result["error"])

@@ -12,7 +12,15 @@ from decimal import Decimal
 from typing import ClassVar
 
 from tally_connector.tally import golden
-from tally_connector.tally.reconcile import compare, movements, parse_amount, parse_balances
+from tally_connector.tally.reconcile import (
+	compare,
+	compare_stock,
+	movements,
+	parse_amount,
+	parse_balances,
+	parse_quantity,
+	parse_stock,
+)
 
 D = Decimal
 
@@ -148,3 +156,57 @@ class TestComparing(unittest.TestCase):
 
 if __name__ == "__main__":
 	unittest.main()
+
+
+def _stock_item(name, qty, value):
+	return (
+		f'<STOCKITEM NAME="{name}"><CLOSINGBALANCE>{qty}</CLOSINGBALANCE>'
+		f"<CLOSINGVALUE>{value}</CLOSINGVALUE></STOCKITEM>"
+	)
+
+
+def _stock(items):
+	rows = "".join(_stock_item(name, qty, value) for name, (qty, value) in items.items())
+	return f"<ENVELOPE><BODY><DATA><COLLECTION>{rows}</COLLECTION></DATA></BODY></ENVELOPE>"
+
+
+class TestReadingTallysStock(unittest.TestCase):
+	def test_quantities_in_tallys_spellings(self):
+		self.assertEqual(parse_quantity(" 55.000 Kgs"), D("55.000"))
+		self.assertEqual(parse_quantity("-50.000 Kgs"), D("-50.000"))
+		self.assertEqual(parse_quantity(" 30 Nos =  3 Box"), D("30"))
+		self.assertEqual(parse_quantity(""), D("0"))
+		self.assertIsNone(parse_quantity("Kgs"))
+
+	def test_a_collection_is_read(self):
+		stock = parse_stock(_stock({"Cotton Yarn": (" 40.000 Kgs", "-1200.00")}))
+		self.assertEqual(stock["Cotton Yarn"], {"quantity": D("40.000"), "value": D("-1200.00")})
+
+	def test_an_answer_that_is_not_a_collection_is_unknown_not_empty(self):
+		self.assertIsNone(
+			parse_stock("<ENVELOPE><LINEERROR>Could not set SVCurrentCompany</LINEERROR></ENVELOPE>")
+		)
+		self.assertIsNone(parse_stock(""))
+		self.assertEqual(parse_stock(_stock({})), {})
+
+
+class TestComparingStock(unittest.TestCase):
+	TALLY: ClassVar[dict] = {"Cotton Yarn": {"quantity": D("40"), "value": D("-1200.00")}}
+
+	def test_the_same_quantity_and_value_by_size_match(self):
+		result = compare_stock({"Cotton Yarn": (D("40"), D("1200.00"))}, self.TALLY)
+		self.assertEqual((result.matched, result.rows), (1, []))
+
+	def test_names_match_the_way_tally_matches_them(self):
+		result = compare_stock({"COTTON-YARN": (D("40"), D("1200.00"))}, self.TALLY)
+		self.assertEqual(result.matched, 1)
+
+	def test_a_different_quantity_is_listed_with_the_difference(self):
+		result = compare_stock({"Cotton Yarn": (D("42"), D("1260.00"))}, self.TALLY)
+		(row,) = result.to_dict()["rows"]
+		self.assertEqual(row["quantity_difference"], "-2")
+
+	def test_an_item_tally_has_not_got_is_missing_and_one_held_at_nothing_is_not(self):
+		result = compare_stock({"Linen": (D("3"), D("90.00")), "Silk": (D("0"), D("0"))}, self.TALLY)
+		self.assertEqual([r.item for r in result.rows], ["Linen"])
+		self.assertFalse(result.rows[0].in_tally)
