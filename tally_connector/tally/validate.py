@@ -144,6 +144,9 @@ class TargetCompany:
 	# real company it reported 2,986 missing ledgers, 1,515 missing cost
 	# centres and 279 missing units, every one of them sitting in Tally.
 	snapshot: object | None = None
+	# Whether the company keeps its accounts integrated with its inventory:
+	# True, False, or None where Tally did not say.
+	integrated: bool | None = None
 
 	def holds(self, kind: str, name: str):
 		"""Whether the destination already has this master.
@@ -884,6 +887,64 @@ def _check_stock_ledgers_affect_inventory(export: Export, report: Report, target
 		)
 
 
+STOCK_IN_HAND = "stockinhand"
+
+
+def _stock_in_hand_ledgers(export: Export) -> set[str]:
+	"""Ledgers under Tally's Stock-in-Hand group, at any depth, by the masters' own tree."""
+	from tally_connector.tally.extract_rules import tally_key
+
+	parent_of = {g.name: g.parent for g in export.masters.groups}
+
+	def under(group, seen=None):
+		seen = seen or set()
+		while group and group not in seen:
+			if tally_key(group) == STOCK_IN_HAND:
+				return True
+			seen.add(group)
+			group = parent_of.get(group)
+		return False
+
+	return {l.name for l in export.masters.ledgers if under(l.parent)}
+
+
+def _check_stock_in_hand_on_integrated(export: Export, report: Report, target: TargetCompany = None):
+	"""A company that integrates accounts with inventory takes no voucher line on a stock ledger.
+
+	It values stock from its items, and refuses a line on any ledger under
+	Stock-in-Hand outright: *Cannot use '<ledger>': Ledger under
+	Stock-in-Hand!*, measured on a live TallyPrime. The journals this export
+	builds from ERPNext's ledger for stock documents post exactly such lines,
+	as do journals that adjust stock by hand, so on such a company each is
+	refused. Said only when Tally has said the company is integrated.
+	"""
+	if target is None or target.integrated is not True:
+		return
+	stock = _stock_in_hand_ledgers(export)
+	if not stock:
+		return
+	hits = {}
+	for voucher in export.vouchers:
+		# A stock journal posts to no ledger at all.
+		if getattr(voucher, "stock_only", False):
+			continue
+		names = {l.ledger for l in voucher.lines} | {i.ledger for i in voucher.inventory}
+		for name in names & stock:
+			hits.setdefault(name, []).append(voucher.number)
+	for name, numbers in sorted(hits.items()):
+		report.add(
+			REJECTS,
+			"stock in hand",
+			name,
+			f"is under Stock-in-Hand, and {target.name or 'the destination'} integrates its accounts "
+			f"with inventory, so Tally refuses the {len(numbers)} voucher"
+			f"{'s' if len(numbers) != 1 else ''} posting to it, {numbers[0]} first. Either switch off "
+			"integration of accounts with inventory in that company, or keep these documents out of "
+			"this export",
+			f"Cannot use '{name}': Ledger under Stock-in-Hand!",
+		)
+
+
 def _check_duplicates(export: Export, report: Report):
 	"""Re-importing the same voucher number creates a second voucher."""
 	for label, values in (
@@ -1243,6 +1304,7 @@ DESTINATION_CHECKS = (
 	_check_destination_maintains_inventory,
 	_check_units_are_consistent,
 	_check_closure,
+	_check_stock_in_hand_on_integrated,
 )
 
 CHECKS = (
@@ -1251,6 +1313,7 @@ CHECKS = (
 	_check_godowns,
 	_check_stock_ledgers_affect_inventory,
 	_check_destination_maintains_inventory,
+	_check_stock_in_hand_on_integrated,
 	_check_gst_ledgers,
 	_check_hsn,
 	_check_names_are_distinct,

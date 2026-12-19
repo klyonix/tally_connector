@@ -171,6 +171,7 @@ const CHECK_LABELS: Record<string, string> = {
 	'registration type': 'GST registration Tally refuses',
 	state: 'State Tally does not have',
 	'stock ledger': 'Ledger does not affect inventory',
+	'stock in hand': 'Stock ledger in an integrated company',
 	'invoice view': 'Invoice view',
 	'journal cash': 'Cash ledger in a journal',
 	narration: 'Narration too long for Tally',

@@ -677,24 +677,36 @@ class TallyConnector:
 
 	def company_period(self):
 		"""(books_from, period_to) for the target company, or (None, None)."""
+		facts = self.company_facts()
+		return facts.get("books_from"), facts.get("period_to")
+
+	def company_facts(self):
+		"""What the destination company says about itself: its books' dates, and
+		whether its accounts are integrated with its inventory.
+
+		One request for all of it. Read off the company of our name when Tally
+		has several loaded, because the first one it lists may be another.
+
+		`integrated` matters because a company that keeps its accounts
+		integrated with inventory values stock from its items, and refuses any
+		voucher line on a ledger under Stock-in-Hand: *Cannot use '<ledger>':
+		Ledger under Stock-in-Hand!*, measured on a live TallyPrime. It is True,
+		False, or None where Tally did not say, and None is never read as No.
+		"""
 		ok, response = self._post_xml(
-			self._collection("Cmps", "Company", ["Name", "BooksFrom", "StartingFrom", "EndingAt"]),
+			self._collection(
+				"Cmps", "Company", ["Name", "BooksFrom", "StartingFrom", "EndingAt", "IsIntegrated"]
+			),
 			timeout=self.probe_timeout,
 		)
 		if not ok:
-			return None, None
+			return {}
 		try:
 			import datetime
 
 			from lxml import etree
 
 			root = etree.fromstring(response.encode("utf-8"), etree.XMLParser(recover=True))
-
-			def first(tag):
-				for el in root.iter(tag):
-					if el.text and el.text.strip():
-						return el.text.strip()
-				return None
 
 			def parse(raw):
 				if not raw:
@@ -709,9 +721,28 @@ class TallyConnector:
 						continue
 				return None
 
-			return parse(first("BOOKSFROM") or first("STARTINGFROM")), parse(first("ENDINGAT"))
+			def text(el, tag):
+				found = el.find(tag)
+				return found.text.strip() if found is not None and found.text and found.text.strip() else None
+
+			companies = list(root.iter("COMPANY")) or [root]
+			wanted = (self.company or "").strip().casefold()
+			chosen = next(
+				(
+					c
+					for c in companies
+					if ((c.get("NAME") or text(c, "NAME") or "").strip().casefold() == wanted)
+				),
+				companies[0],
+			)
+			flag = (text(chosen, "ISINTEGRATED") or "").lower()
+			return {
+				"books_from": parse(text(chosen, "BOOKSFROM") or text(chosen, "STARTINGFROM")),
+				"period_to": parse(text(chosen, "ENDINGAT")),
+				"integrated": True if flag == "yes" else False if flag == "no" else None,
+			}
 		except Exception:
-			return None, None
+			return {}
 
 
 # ──────────────────────────────────────────────────────────────────────────────
