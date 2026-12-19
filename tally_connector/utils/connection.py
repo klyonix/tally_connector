@@ -6,8 +6,10 @@ Tally must be open with a company loaded and XML server enabled in
 Gateway of Tally → F12 Configuration → Advanced Configuration → Enable XML Server.
 """
 
+import hashlib
 import re
 import time
+from contextlib import ExitStack, contextmanager
 from xml.sax.saxutils import escape
 
 import frappe
@@ -629,8 +631,89 @@ MASTER_BATCH = 250
 # or worse, in an earlier one.
 MASTER_ORDER = ("groups", "units", "cost_centres", "godowns", "stock_groups", "stock_items", "ledgers")
 
+# How long a push waits for another push to the same Tally company to finish
+# before it gives up and says so. Short, because the push it waits for can run
+# for an hour, and a person who pressed a button wants an answer, not a spinner.
+PUSH_LOCK_WAIT = 5
 
-def push_masters(
+
+def _lock_name(tally_company):
+	"""One lock per destination: the Tally on this host and port, and the company in it."""
+	settings = frappe.get_cached_doc("Tally Settings")
+	where = f"{settings.tally_host or 'localhost'}:{settings.tally_port or 9000}:{tally_company or ''}"
+	return "tally_push_" + hashlib.sha256(where.lower().encode()).hexdigest()[:16]
+
+
+@contextmanager
+def one_push_at_a_time(tally_company):
+	"""Hold the destination for one push, or say that somebody else has it.
+
+	Yields True when this push has the destination and False when another
+	one does. Two pushes into one company at once is how a voucher gets posted
+	twice: each reads the sync ledger before the other has written to it, so
+	both decide the same vouchers are new, and Tally has no upsert to catch it.
+	The hourly sync and a person pressing Push to Tally are enough to do it.
+
+	A lock file rather than a cache key, because the operating system lets go
+	of it when the process holding it dies. A worker killed half way through a
+	push leaves nothing behind that has to be found and cleared by hand. The
+	file lives in the site's own folder, so it serialises the workers of one
+	bench; a site whose workers run on several machines needs them to share it.
+
+	Without a site there is no sync ledger to race on, and nothing to hold.
+	"""
+	if not getattr(frappe.local, "site", None):
+		yield True
+		return
+
+	from frappe.utils.file_lock import LockTimeoutError
+	from frappe.utils.synchronization import filelock
+
+	stack = ExitStack()
+	try:
+		stack.enter_context(filelock(_lock_name(tally_company), timeout=PUSH_LOCK_WAIT))
+	except LockTimeoutError:
+		yield False
+		return
+	with stack:
+		yield True
+
+
+def _held_elsewhere(tally_company):
+	"""The answer a push gives when it never started, because another one is running."""
+	message = (
+		f"Another push to {tally_company} is running, so this one did not start and "
+		"nothing was sent. Try again when it has finished."
+	)
+	return {
+		"success": False,
+		"reached": False,
+		"held_elsewhere": True,
+		"sent": 0,
+		"created": 0,
+		"altered": 0,
+		"batches": [],
+		"errors": [message],
+		"stopped_at": None,
+		"unknown": False,
+		"refused": [],
+		"rounded": [],
+		"read_back": 0,
+	}
+
+
+def push_masters(company, masters, *args, **kwargs):
+	"""Send masters to Tally, while no other push is sending to the same company.
+
+	See `_push_masters` for how the batches go.
+	"""
+	with one_push_at_a_time(company) as ours:
+		if not ours:
+			return _held_elsewhere(company)
+		return _push_masters(company, masters, *args, **kwargs)
+
+
+def _push_masters(
 	company,
 	masters,
 	duplicates="",
@@ -753,8 +836,11 @@ def push_masters(
 			# be read. An `unknown` means Tally fell over or said something
 			# unreadable, and sending it another 250 requests one at a time is
 			# how a wounded Tally is finished off - which is the failure this
-			# whole batching exists to avoid. Stop, as before.
-			if not name_refusals or result.get("unknown"):
+			# whole batching exists to avoid. Nor is it for a batch that never
+			# reached Tally: there is nothing to name, and every master sent
+			# alone would wait through the transport's retries in turn. Stop,
+			# as before.
+			if not name_refusals or result.get("unknown") or result.get("reached") is False:
 				summary["stopped_at"] = number
 				return summary
 
@@ -832,7 +918,28 @@ PROBE_TRIES = 3
 PROBE_PAUSE = 2
 
 
-def push_vouchers(
+def push_vouchers(company, vouchers, *args, erpnext_company=None, **kwargs):
+	"""Send vouchers to Tally, while no other push is sending to the same company.
+
+	The sync ledger is read a second time once the destination is ours. The
+	caller read it when it built the file, which for a large export was
+	minutes ago, and another push may have finished in between and recorded
+	some of these as sent. Sending from the old reading is the race the lock
+	exists to close, so whatever has been recorded since is left out.
+
+	See `_push_vouchers` for how the batches go.
+	"""
+	with one_push_at_a_time(company) as ours:
+		if not ours:
+			return _held_elsewhere(company)
+		if erpnext_company:
+			from tally_connector.utils.exporter import unsent_vouchers
+
+			vouchers, _since = unsent_vouchers(vouchers, erpnext_company, company)
+		return _push_vouchers(company, vouchers, *args, erpnext_company=erpnext_company, **kwargs)
+
+
+def _push_vouchers(
 	company,
 	vouchers,
 	action="Create",
