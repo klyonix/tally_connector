@@ -136,7 +136,16 @@ a refused import.
 
 **Push to Tally** does the same thing over the network, masters first, and stops
 if the masters fail rather than sending vouchers into a company that has no
-ledgers for them.
+ledgers for them. It sends a batch at a time (250 masters, 200 vouchers) and
+records every voucher Tally takes, so a second push sends only what is new or
+changed.
+
+One push at a time goes into a Tally company. Two at once, the hourly sync and a
+person pressing the button, would each decide the same vouchers are new before
+either had recorded them, and Tally would take both copies. A second push waits
+a few seconds, then stops with *Another push is running* and sends nothing. Once
+it does start, it checks the sync record again and leaves out whatever another
+push recorded while its file was being built.
 
 A push that could not connect, or that Tally was too busy to serve, is tried
 again a few times, because nothing of it can be in Tally. A push Tally received
