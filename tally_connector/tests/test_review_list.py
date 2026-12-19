@@ -52,6 +52,31 @@ def _voucher(kind, number, guid, alter, entries, cancelled=False, invoice=False,
 	)
 
 
+def bank_account(company):
+	"""A bank ledger of the company, made for the test where a fresh company has none."""
+	found = frappe.db.get_value(
+		"Account", {"company": company, "account_type": "Bank", "is_group": 0}, "name"
+	)
+	if found:
+		return found
+	parent = frappe.db.get_value(
+		"Account", {"company": company, "account_type": "Bank", "is_group": 1}, "name"
+	) or frappe.db.get_value("Account", {"company": company, "root_type": "Asset", "is_group": 1}, "name")
+	return (
+		frappe.get_doc(
+			{
+				"doctype": "Account",
+				"account_name": "Review Probe Bank",
+				"parent_account": parent,
+				"company": company,
+				"account_type": "Bank",
+			}
+		)
+		.insert(ignore_permissions=True)
+		.name
+	)
+
+
 class FakeTally:
 	"""Answers as Tally does: a counter, and the vouchers past a count."""
 
@@ -108,9 +133,7 @@ class TestTheReviewList(IntegrationTestCase):
 				}
 			).insert(ignore_permissions=True)
 		cls._forget()
-		cls.bank = frappe.db.get_value(
-			"Account", {"company": cls.company, "account_type": "Bank", "is_group": 0}, "name"
-		)
+		cls.bank = bank_account(cls.company)
 		cls.expense = frappe.db.get_value(
 			"Account",
 			{"company": cls.company, "root_type": "Expense", "is_group": 0, "account_type": ""},
