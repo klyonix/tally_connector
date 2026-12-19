@@ -44,6 +44,19 @@ def _never_left(exc) -> bool:
 	return isinstance(reason, NewConnectionError | ConnectTimeoutError)
 
 
+# What each master read fetches. A ledger's GST registration and mailing
+# details are dated lists, fetched whole one level down, which is as deep
+# as a collection fetch reaches.
+MASTER_FETCH = {
+	"Group": "Name,Parent,ReservedName,IsRevenue,IsDeemedPositive,Guid,MasterId,AlterId",
+	"Ledger": (
+		"Name,Parent,Guid,MasterId,AlterId,IncomeTaxNumber,Email,LedgerPhone,LedgerMobile,"
+		"LedStateName,PinCode,CountryOfResidence,LedGSTRegDetails.*,LedMailingDetails.*"
+	),
+	"StockItem": "Name,Parent,BaseUnits,Description,Guid,MasterId,AlterId,HSNDetails.*,GSTDetails.*",
+}
+
+
 class TallyConnector:
 	"""HTTP client that speaks Tally Prime's XML protocol."""
 
@@ -447,15 +460,56 @@ class TallyConnector:
 		return out
 
 	def voucher_mark(self):
-		"""The company's voucher change counter, or None when Tally did not say.
+		return self._mark("ALTVCHID")
 
-		Tally moves it on every voucher created, altered or cancelled, and it
-		never goes back, so an unmoved counter means nothing has changed and
-		nothing need be read. Read off the company of our name when Tally has
+	def master_mark(self):
+		"""The company's master change counter: it moves on every ledger, group or item created or altered."""
+		return self._mark("ALTMSTID")
+
+	def masters_changed(self, type_name, since=None):
+		"""Every master of this type whose change counter is past `since`; all of them with no `since`.
+
+		Returns the answer's bytes for `tally.books` to read, or None when
+		Tally did not answer with a collection.
+		"""
+		fetch = MASTER_FETCH[type_name]
+		collection = f"KXChanged{type_name}"
+		filters = system = ""
+		if since is not None:
+			filters = "<FILTERS>KXMasterChangedSince</FILTERS>"
+			system = (
+				f'<SYSTEM TYPE="Formulae" NAME="KXMasterChangedSince">$AlterID &gt; {int(since)}</SYSTEM>'
+			)
+		xml = f"""<ENVELOPE>
+<HEADER><VERSION>1</VERSION><TALLYREQUEST>Export</TALLYREQUEST><TYPE>Collection</TYPE><ID>{collection}</ID></HEADER>
+<BODY><DESC><STATICVARIABLES>
+<SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT>
+<SVCURRENTCOMPANY>{escape(self.company or "")}</SVCURRENTCOMPANY>
+</STATICVARIABLES>
+<TDL><TDLMESSAGE>
+<COLLECTION NAME="{collection}" ISMODIFY="No">
+<TYPE>{type_name}</TYPE>
+<FETCH>{fetch}</FETCH>{filters}
+</COLLECTION>{system}
+</TDLMESSAGE></TDL>
+</DESC></BODY></ENVELOPE>"""
+		ok, body = self._post_xml(xml, timeout=self.timeout)
+		if not ok or not body or "<LINEERROR>" in body or "<COLLECTION" not in body.upper():
+			return None
+		body = re.sub(r"^\s*<\?xml[^>]*\?>", "", body)
+		return body.encode("utf-8")
+
+	def _mark(self, tag):
+		"""One of the company's change counters, or None when Tally did not say.
+
+		Tally moves each on every voucher, or every master, created, altered or
+		cancelled, and neither goes back, so an unmoved counter means nothing
+		of that kind has changed and nothing need be read. Read off the company of our name when Tally has
 		several loaded.
 		"""
 		ok, response = self._post_xml(
-			self._collection("KXMarks", "Company", ["Name", "AltVchId"]), timeout=self.probe_timeout
+			self._collection("KXMarks", "Company", ["Name", "AltVchId", "AltMstId"]),
+			timeout=self.probe_timeout,
 		)
 		if not ok or "<LINEERROR>" in (response or ""):
 			return None
@@ -472,7 +526,7 @@ class TallyConnector:
 		for company in companies:
 			name = (company.get("NAME") or company.findtext("NAME") or "").strip().casefold()
 			if name == wanted or len(companies) == 1:
-				raw = (company.findtext("ALTVCHID") or "").strip()
+				raw = (company.findtext(tag) or "").strip()
 				return int(raw) if raw.isdigit() else None
 		return None
 

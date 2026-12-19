@@ -55,8 +55,22 @@ def _voucher(kind, number, guid, alter, entries, cancelled=False, invoice=False,
 class FakeTally:
 	"""Answers as Tally does: a counter, and the vouchers past a count."""
 
-	def __init__(self, vouchers):
+	def __init__(self, vouchers, groups="", ledgers=(), items=()):
 		self.vouchers = dict(vouchers)  # guid -> (alter, xml)
+		self.groups = groups
+		self.ledgers = list(ledgers)  # (alter, xml)
+		self.items = list(items)  # (alter, xml)
+
+	def master_mark(self):
+		return max((alter for alter, _xml in [*self.ledgers, *self.items]), default=0)
+
+	def masters_changed(self, type_name, since=None):
+		if type_name == "Group":
+			body = self.groups
+		else:
+			chosen = self.ledgers if type_name == "Ledger" else self.items
+			body = "".join(xml for alter, xml in chosen if since is None or alter > since)
+		return f"<ENVELOPE><BODY><DATA><COLLECTION>{body}</COLLECTION></DATA></BODY></ENVELOPE>".encode()
 
 	def voucher_mark(self):
 		return max((alter for alter, _xml in self.vouchers.values()), default=0)

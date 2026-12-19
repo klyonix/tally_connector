@@ -12,7 +12,7 @@ import json
 import frappe
 
 from tally_connector.api.export import ADMIN_ROLES, EXPORT_ROLES, _require, _require_sync_enabled
-from tally_connector.utils import inbox
+from tally_connector.utils import inbox, inbox_masters
 
 LIST_FIELDS = [
 	"name",
@@ -62,6 +62,70 @@ def rows(status: str | None = None, limit: int = 100, start: int = 0):
 	}
 
 
+MASTER_FIELDS = [
+	"name",
+	"status",
+	"kind",
+	"tally_name",
+	"under",
+	"becomes",
+	"problems",
+	"notes",
+	"erpnext_doctype",
+	"erpnext_document",
+	"reason",
+	"decided_by",
+	"last_seen",
+]
+
+
+@frappe.whitelist(methods=["GET", "POST"])
+def masters(status: str | None = None, limit: int = 100, start: int = 0):
+	"""Ledgers and stock items created in Tally that ERPNext has not got."""
+	_require(EXPORT_ROLES)
+	filters = {"status": status} if status else {}
+	return {
+		"rows": frappe.get_list(
+			inbox_masters.DOCTYPE,
+			filters=filters,
+			fields=MASTER_FIELDS,
+			order_by="kind asc, tally_name asc",
+			limit_start=int(start or 0),
+			limit_page_length=min(int(limit or 100), 500),
+		),
+		"counts": inbox_masters.counts(),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def approve_master(name: str):
+	"""Make the Customer, Supplier, Account or Item, then look at the waiting vouchers again."""
+	_require(ADMIN_ROLES)
+	_require_sync_enabled()
+	doctype, made = inbox_masters.approve(name)
+	return {"success": True, "doctype": doctype, "name": made}
+
+
+@frappe.whitelist(methods=["POST"])
+def reject_master(name: str, reason: str):
+	_require(ADMIN_ROLES)
+	inbox_masters.reject(name, reason)
+	return {"success": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def recheck():
+	"""Map the waiting vouchers afresh, after something was made in ERPNext by hand."""
+	_require(EXPORT_ROLES)
+	from tally_connector.api.export import _resolve_company
+
+	settings = frappe.get_cached_doc("Tally Settings")
+	return {
+		"success": True,
+		"ready": inbox.recheck(_resolve_company(settings.get("erpnext_company") or None)),
+	}
+
+
 @frappe.whitelist(methods=["GET", "POST"])
 def detail(name: str):
 	"""One voucher with its lines and what each is in ERPNext."""
@@ -93,4 +157,4 @@ def reject(name: str, reason: str):
 def summary():
 	"""How many are waiting, for the sidebar and the overview."""
 	_require(EXPORT_ROLES)
-	return {"counts": inbox.counts()}
+	return {"counts": inbox.counts(), "masters": inbox_masters.counts()}
