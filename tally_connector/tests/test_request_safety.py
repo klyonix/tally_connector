@@ -64,8 +64,10 @@ class TestHttpMethods(UnitTestCase):
 		found = dict(_whitelisted())
 		self.assertEqual(WRITES - set(found), set(), "a write method was renamed")
 		for name in WRITES:
+			# A list before Frappe 16.65 and a tuple from it; what matters is
+			# which methods, not the container they come in.
 			methods = frappe.allowed_http_methods_for_whitelisted_func[found[name]]
-			self.assertEqual(methods, ["POST"], name)
+			self.assertEqual(list(methods), ["POST"], name)
 
 	def test_a_method_not_listed_as_a_write_writes_nothing(self):
 		"""A read that starts committing must be moved to WRITES."""
