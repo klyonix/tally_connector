@@ -4,8 +4,10 @@ Vouchers entered in Tally, brought back to ERPNext through a person.
 A journal, payment, receipt or contra becomes a draft Journal Entry. A sales
 or purchase voucher with stock items becomes a draft Sales or Purchase
 Invoice with those items, its ledger lines left over becoming its taxes and
-charges. ERPNext works the invoice out itself, and the draft is kept only when
-its total is Tally's to the paisa.
+charges. A credit or debit note with stock items becomes the same invoice as
+a return, against the invoice it names where ERPNext has that one. ERPNext
+works the invoice out itself, and the draft is kept only when its total is
+Tally's to the paisa.
 
 ERPNext is the book of record and Tally receives it. Somebody still keys
 vouchers into Tally - a receipt taken at the counter, a journal the auditor
@@ -66,12 +68,28 @@ ACCOUNTING_KINDS = {
 	"contra": ("contra_voucher_type", "Contra"),
 }
 
-# The kinds that become an invoice, the same way.
+# The kinds that become an invoice, the same way. A credit note is a sale
+# returned and a debit note a purchase returned.
 INVOICE_KINDS = {
 	"sales": ("sales_voucher_type", "Sales"),
 	"purchase": ("purchase_voucher_type", "Purchase"),
+	"credit_note": ("credit_note_voucher_type", "Credit Note"),
+	"debit_note": ("debit_note_voucher_type", "Debit Note"),
 }
-MAKES = {"sales": "Sales Invoice", "purchase": "Purchase Invoice"}
+MAKES = {
+	"sales": "Sales Invoice",
+	"purchase": "Purchase Invoice",
+	"credit_note": "Sales Invoice",
+	"debit_note": "Purchase Invoice",
+}
+# What the review list calls each draft.
+DRAFT_OF = {
+	"sales": "Sales Invoice",
+	"purchase": "Purchase Invoice",
+	"credit_note": "Sales Invoice return",
+	"debit_note": "Purchase Invoice return",
+}
+RETURNS = {"credit_note", "debit_note"}
 
 # How far past today a read looks, so a voucher dated ahead is still read.
 AHEAD_DAYS = 366
@@ -82,7 +100,7 @@ def _settings():
 
 
 def _role_of(kind, settings):
-	"""journal, payment, receipt, contra, sales or purchase for a Tally voucher type; None for anything else."""
+	"""journal, payment, receipt, contra, sales, purchase, credit_note or debit_note for a Tally voucher type; None for anything else."""
 	key = tally_key(kind)
 	for role, (field, default) in {**ACCOUNTING_KINDS, **INVOICE_KINDS}.items():
 		if key in {tally_key(settings.get(field) or default), tally_key(default)}:
@@ -223,24 +241,63 @@ def _money(value):
 	return Decimal(value).quantize(Decimal("0.01"))
 
 
+def _returned_invoice(doctype, party, bills, company):
+	"""The submitted invoice a credit or debit note is against, where its bills name one; or None.
+
+	Tally names the bill a note settles on the party's line. A bill this
+	connector sent is named after the ERPNext invoice; a bill opened by an
+	invoice keyed in Tally and approved here is named by Tally's number, and
+	the review list knows the invoice that number became.
+	"""
+	field = "customer" if doctype == "Sales Invoice" else "supplier"
+	for bill in bills:
+		if (bill.kind or "").strip().lower() != "agst ref" or not bill.name:
+			continue
+		names = [bill.name]
+		names += frappe.get_all(
+			DOCTYPE,
+			filters={
+				"company": company,
+				"voucher_number": bill.name,
+				"status": APPROVED,
+				"erpnext_doctype": doctype,
+			},
+			pluck="erpnext_document",
+		)
+		for name in names:
+			if name and frappe.db.exists(
+				doctype,
+				{"name": name, "docstatus": 1, "is_return": 0, "company": company, field: party},
+			):
+				return name
+	return None
+
+
 def map_invoice(voucher, mapping, company, role):
-	"""The invoice a sales or purchase voucher becomes, and what stops it; (plan, problems).
+	"""The invoice a sales, purchase, credit or debit note voucher becomes, and what stops it; (plan, problems).
 
 	The items come from its stock lines. Its ledger lines, less the party and
 	less what the stock lines put on the sales or purchase ledger, are its
 	taxes and charges: a tax account by its rate on the net total, which is
 	how GST must be written in ERPNext, anything else by its amount, and the
 	company's round-off account as the rounding. Amounts in the plan are the
-	invoice's own way round, so a sale and a purchase both read positive.
+	invoice's own way round, so a sale, a purchase and either note all read
+	positive; a note's draft is a return, which turns them round again.
 	"""
 	from tally_erpnext_connector.utils.inbox_masters import _uom_for
 
-	party_type = "Customer" if role == "sales" else "Supplier"
+	is_return = role in RETURNS
+	selling = role in ("sales", "credit_note")
+	party_type = "Customer" if selling else "Supplier"
 	# Tally's sign of what a sale earns and a purchase costs: credit, debit.
-	sign = Decimal(1) if role == "sales" else Decimal(-1)
+	# A note goes the other way.
+	sign = Decimal(1) if selling else Decimal(-1)
+	if is_return:
+		sign = -sign
 	problems = []
 
 	parties = {}
+	bills = {}
 	totals = {}
 	for posting in voucher.postings:
 		key = tally_key(posting.ledger)
@@ -248,16 +305,16 @@ def map_invoice(voucher, mapping, company, role):
 		if found.get("party"):
 			parties.setdefault((found["party_type"], found["party"]), Decimal(0))
 			parties[(found["party_type"], found["party"])] += posting.amount
+			bills.setdefault((found["party_type"], found["party"]), []).extend(posting.bills)
 		else:
 			ledger, amount = totals.get(key, (posting.ledger, Decimal(0)))
 			totals[key] = (ledger, amount + posting.amount)
 
 	party = None
+	against = None
 	if not parties:
 		problems.append(
-			_("It names no {0}; a sale or purchase for cash is entered in ERPNext by hand.").format(
-				_(party_type)
-			)
+			_("It names no {0}; one for cash is entered in ERPNext by hand.").format(_(party_type))
 		)
 	elif len(parties) > 1:
 		problems.append(_("It names more than one party; an invoice is for one."))
@@ -271,6 +328,10 @@ def map_invoice(voucher, mapping, company, role):
 			)
 		party = found_party
 		total = -sign * amount
+		if is_return and found_type == party_type:
+			against = _returned_invoice(
+				MAKES[role], found_party, bills.get((found_type, found_party), []), company
+			)
 
 	known = item_map()
 	items, net = [], Decimal(0)
@@ -292,8 +353,8 @@ def map_invoice(voucher, mapping, company, role):
 		net += value
 		if value <= 0 or not quantity:
 			problems.append(
-				_("{0} has a quantity of {1} for {2}; a return is entered in ERPNext.").format(
-					line.item, line.quantity, line.amount
+				_("{0} has a quantity of {1} for {2}, the wrong way round for a {3} voucher.").format(
+					line.item, line.quantity, line.amount, voucher.kind
 				)
 			)
 			continue
@@ -355,6 +416,8 @@ def map_invoice(voucher, mapping, company, role):
 
 	plan = {
 		"doctype": MAKES[role],
+		"is_return": is_return,
+		"return_against": against,
 		"party_type": party_type,
 		"party": party,
 		"items": items,
@@ -596,7 +659,7 @@ def _unsupported(voucher, settings):
 		if not voucher.items:
 			return _(
 				"A {0} voucher with no stock items is not one this list can make a {1} of; enter it in ERPNext."
-			).format(voucher.kind, _(MAKES[role]))
+			).format(voucher.kind, _(DRAFT_OF[role]))
 		return None
 	if voucher.has_stock or voucher.is_invoice:
 		return _("It carries stock or is an invoice of a kind this list does not make; enter it in ERPNext.")
@@ -771,8 +834,15 @@ def _make_invoice(doc, plan):
 
 	Stock is not moved by it: the invoice books the money, as Tally's did,
 	and the goods move in ERPNext the way they always do there.
+
+	A credit or debit note is a return: its quantities and any charge by
+	amount are negative, as ERPNext keeps them, and so is its total. Against
+	an invoice ERPNext has, it lowers that invoice's outstanding, or keeps its
+	own where that is already less than the note.
 	"""
 	sales = plan["doctype"] == "Sales Invoice"
+	is_return = bool(plan.get("is_return"))
+	way = -1 if is_return else 1
 	invoice = frappe.new_doc(plan["doctype"])
 	invoice.company = doc.company
 	invoice.set_posting_time = 1
@@ -783,6 +853,9 @@ def _make_invoice(doc, plan):
 	rounded = bool(Decimal(plan["rounding"]))
 	invoice.disable_rounded_total = 0 if rounded else 1
 	invoice.remarks = _remark(doc)
+	if is_return:
+		invoice.is_return = 1
+		invoice.return_against = plan.get("return_against")
 	if sales:
 		invoice.customer = plan["party"]
 	else:
@@ -795,7 +868,7 @@ def _make_invoice(doc, plan):
 			"items",
 			{
 				"item_code": item["item_code"],
-				"qty": float(Decimal(item["qty"])),
+				"qty": way * float(Decimal(item["qty"])),
 				"uom": item["uom"],
 				"conversion_factor": float(Decimal(item["conversion_factor"])),
 				"price_list_rate": rate,
@@ -810,7 +883,7 @@ def _make_invoice(doc, plan):
 			"description": charge["ledger"],
 		}
 		if charge["charge_type"] == "Actual":
-			row["tax_amount"] = float(Decimal(charge["value"]))
+			row["tax_amount"] = way * float(Decimal(charge["value"]))
 		else:
 			row["rate"] = float(Decimal(charge["rate"]))
 		if not sales:
@@ -819,7 +892,7 @@ def _make_invoice(doc, plan):
 
 	frappe.db.savepoint("tally_invoice")
 	invoice.insert()
-	got = _money(str(invoice.rounded_total if rounded else invoice.grand_total))
+	got = way * _money(str(invoice.rounded_total if rounded else invoice.grand_total))
 	if got != Decimal(plan["total"]):
 		frappe.db.rollback(save_point="tally_invoice")
 		problem = _(

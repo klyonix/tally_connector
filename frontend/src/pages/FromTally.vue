@@ -586,7 +586,7 @@ function slug(doctype: string) {
 }
 
 function isInvoice(makes: string) {
-	return (makes || '').endsWith('Invoice')
+	return (makes || '').includes('Invoice')
 }
 
 /** Tally's sign: negative is a debit. */
