@@ -136,7 +136,7 @@ def detail(name: str):
 	out["lines"] = json.loads(doc.lines or "[]")
 	out["items"] = json.loads(doc.get("items") or "[]")
 	role = inbox._role_of(doc.voucher_type, inbox._settings())
-	out["makes"] = inbox.MAKES.get(role, "Journal Entry") if role else ""
+	out["makes"] = inbox.DRAFT_OF.get(role, "Journal Entry") if role else ""
 	return out
 
 

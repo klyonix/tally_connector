@@ -399,6 +399,8 @@ decides what each becomes. Nothing reaches ERPNext's ledger unseen.
 | A Journal, Payment, Receipt or Contra | a draft Journal Entry, a Bank or Cash Entry where a bank or cash ledger is on it |
 | A Sales voucher with stock items | a draft Sales Invoice |
 | A Purchase voucher with stock items | a draft Purchase Invoice, with the supplier's bill number and date from Tally's reference |
+| A Credit Note with stock items | a draft Sales Invoice return |
+| A Debit Note with stock items | a draft Purchase Invoice return |
 
 **An invoice from Tally** carries its stock items with their quantities, unit
 and the rate that makes Tally's amount, so a discount keyed in Tally is kept, and
@@ -413,6 +415,16 @@ template disagrees with the rate Tally charged. The invoice does not move stock:
 it books the sale or purchase as Tally did, and the goods move in ERPNext the
 way they always do there.
 
+**A credit or debit note from Tally** is made the same way, as a return: its
+quantities are negative and so is its total, as ERPNext keeps them. Where the
+customer's or supplier's line in Tally settles a bill (*Agst Ref*) that names an
+invoice ERPNext has, submitted and for the same party, the return is made
+against that invoice and lowers what is outstanding on it. A bill this
+connector sent is named after the ERPNext invoice; a bill opened by an invoice
+keyed in Tally and approved here is found by Tally's number. A note against a
+bill ERPNext does not know stands on its own, and can be matched to an invoice
+later with Payment Reconciliation.
+
 What it tells apart:
 
 - **What this connector sent** is known by its number, its GUID or Tally's id
@@ -422,12 +434,14 @@ What it tells apart:
 - **A ledger or stock item ERPNext does not have** stops that voucher, named,
   until the account, party or Item exists in ERPNext. So does a unit that is not
   a UOM there, or one the item has no conversion for. An invoice for cash, with
-  no customer or supplier on it, and a line of negative quantity, which is a
-  return, are stopped the same way, to be entered in ERPNext by hand.
-- **Not supported**, to be entered in ERPNext by hand: a sales or purchase
-  voucher with no stock items, credit and debit notes, stock vouchers, and any
-  other voucher type.
-  The Sales and Purchase types are the ones named in Settings. A bill reference
+  no customer or supplier on it, and a line going the wrong way for its
+  voucher, such as a return keyed on a sales voucher, are stopped the same way,
+  to be entered in ERPNext by hand.
+- **Not supported**, to be entered in ERPNext by hand: a sales, purchase,
+  credit note or debit note voucher with no stock items, stock vouchers, and
+  any other voucher type.
+  The Sales, Purchase, Credit Note and Debit Note types are the ones named in
+  Settings. A bill reference
   on a payment or receipt to an invoice this connector sent becomes a reference
   to that invoice on the draft.
 - **Changed or cancelled in Tally** after a voucher was approved or sent is
