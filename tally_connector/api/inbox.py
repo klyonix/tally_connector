@@ -134,6 +134,9 @@ def detail(name: str):
 	doc.check_permission("read")
 	out = doc.as_dict()
 	out["lines"] = json.loads(doc.lines or "[]")
+	out["items"] = json.loads(doc.get("items") or "[]")
+	role = inbox._role_of(doc.voucher_type, inbox._settings())
+	out["makes"] = inbox.MAKES.get(role, "Journal Entry") if role else ""
 	return out
 
 
@@ -143,7 +146,11 @@ def approve(name: str):
 	_require(ADMIN_ROLES)
 	_require_sync_enabled()
 	draft = inbox.approve(name)
-	return {"success": True, "doctype": "Journal Entry", "name": draft}
+	return {
+		"success": True,
+		"doctype": frappe.db.get_value(inbox.DOCTYPE, name, "erpnext_doctype"),
+		"name": draft,
+	}
 
 
 @frappe.whitelist(methods=["POST"])

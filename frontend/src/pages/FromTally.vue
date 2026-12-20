@@ -133,6 +133,79 @@
 											{{ detail.narration }}
 										</p>
 										<div
+											v-if="detail.items?.length"
+											class="overflow-x-auto rounded-4 border border-outline-gray-2 bg-surface-white"
+										>
+											<table class="w-full text-p-sm">
+												<thead
+													class="text-left text-p-xs uppercase tracking-wide text-ink-gray-5"
+												>
+													<tr>
+														<th class="px-3 py-1.5 font-medium">
+															Stock item in Tally
+														</th>
+														<th class="px-3 py-1.5 font-medium">
+															In ERPNext
+														</th>
+														<th
+															class="px-3 py-1.5 text-right font-medium"
+														>
+															Quantity
+														</th>
+														<th
+															class="px-3 py-1.5 text-right font-medium"
+														>
+															Amount
+														</th>
+													</tr>
+												</thead>
+												<tbody>
+													<tr
+														v-for="(item, i) in detail.items"
+														:key="i"
+														class="border-t border-outline-gray-1"
+													>
+														<td class="px-3 py-1.5 text-ink-gray-8">
+															{{ item.tally_item }}
+														</td>
+														<td class="px-3 py-1.5 text-ink-gray-7">
+															<template v-if="item.item_code">
+																{{ item.item_code }}
+																<span class="text-ink-gray-5"
+																	>· {{ item.account }}</span
+																>
+															</template>
+															<span
+																v-else-if="isInvoice(detail.makes)"
+																class="text-ink-red-6"
+																>Nothing in ERPNext</span
+															>
+															<span v-else class="text-ink-gray-5"
+																>-</span
+															>
+														</td>
+														<td
+															class="kx-nums px-3 py-1.5 text-right text-ink-gray-8"
+														>
+															{{
+																formatNumber(
+																	Math.abs(Number(item.quantity))
+																)
+															}}
+															{{ item.unit }}
+														</td>
+														<td
+															class="kx-nums px-3 py-1.5 text-right text-ink-gray-8"
+														>
+															{{
+																money(Math.abs(Number(item.amount)))
+															}}
+														</td>
+													</tr>
+												</tbody>
+											</table>
+										</div>
+										<div
 											class="overflow-x-auto rounded-4 border border-outline-gray-2 bg-surface-white"
 										>
 											<table class="w-full text-p-sm">
@@ -206,7 +279,9 @@
 										</p>
 										<p v-if="detail.erpnext_document" class="text-p-sm">
 											<a
-												:href="`/app/journal-entry/${detail.erpnext_document}`"
+												:href="`/app/${slug(detail.erpnext_doctype)}/${
+													detail.erpnext_document
+												}`"
 												target="_blank"
 												class="text-ink-blue-7 underline"
 											>
@@ -225,7 +300,7 @@
 												:loading="deciding"
 												@click="approve(detail.name)"
 											>
-												Make a draft Journal Entry
+												Make a draft {{ detail.makes || 'Journal Entry' }}
 											</Button>
 											<Button
 												variant="subtle"
@@ -504,6 +579,14 @@ function money(value: number) {
 		minimumFractionDigits: 2,
 		maximumFractionDigits: 2,
 	})
+}
+
+function slug(doctype: string) {
+	return (doctype || '').toLowerCase().replace(/ /g, '-')
+}
+
+function isInvoice(makes: string) {
+	return (makes || '').endsWith('Invoice')
 }
 
 /** Tally's sign: negative is a debit. */
