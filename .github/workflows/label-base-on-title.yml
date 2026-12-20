@@ -1,11 +1,17 @@
 name: "Auto-label PRs based on title"
 
+# On pull_request, not pull_request_target: GitHub refuses pull_request_target
+# on a public repository unless a policy allows it, and it would run with a
+# token that can write for code from a fork. A pull request from a fork gets a
+# token that cannot add a label, so the job skips it and a maintainer labels
+# it by hand.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited]
 
 jobs:
   add-label-if-prefix-matches:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: write
