@@ -391,8 +391,27 @@ decides what each becomes. Nothing reaches ERPNext's ledger unseen.
    change counter first, and reads only the vouchers changed since the last one,
    which Tally filters itself. A quiet day costs one small request.
 2. **Decide.** Each voucher shows its lines as Tally holds them and what each
-   ledger is in ERPNext. **Make a draft Journal Entry** creates the draft for you
-   to check and submit; **Reject** records why.
+   ledger is in ERPNext. **Make a draft** creates the draft for you to check and
+   submit; **Reject** records why.
+
+| In Tally | Becomes |
+|---|---|
+| A Journal, Payment, Receipt or Contra | a draft Journal Entry, a Bank or Cash Entry where a bank or cash ledger is on it |
+| A Sales voucher with stock items | a draft Sales Invoice |
+| A Purchase voucher with stock items | a draft Purchase Invoice, with the supplier's bill number and date from Tally's reference |
+
+**An invoice from Tally** carries its stock items with their quantities, unit
+and the rate that makes Tally's amount, so a discount keyed in Tally is kept, and
+each item goes to the income or expense account of the ledger Tally put it on.
+What is left of the voucher's ledgers becomes its taxes and charges: a tax
+account by its rate on the net total, which is how ERPNext and India Compliance
+expect GST, anything else, such as freight, by its amount, and the company's
+round-off account as the rounding. ERPNext then works the invoice out itself,
+and **the draft is kept only if its total is Tally's to the paisa**; otherwise
+nothing is made and the two totals are shown, which usually means an item's tax
+template disagrees with the rate Tally charged. The invoice does not move stock:
+it books the sale or purchase as Tally did, and the goods move in ERPNext the
+way they always do there.
 
 What it tells apart:
 
@@ -400,12 +419,17 @@ What it tells apart:
   for it, from the sync record. Where Tally renumbered it, a voucher of the same
   date and value as one sent is taken as that one. These are listed as *Sent
   from ERPNext*, so an edit made to them in Tally shows.
-- **A ledger ERPNext does not have** stops that voucher, named, until the
-  account or party exists in ERPNext and Tally is read again.
-- **Invoices, stock vouchers and voucher types other than Journal, Payment,
-  Receipt and Contra** are listed as *Not supported*, to be entered in ERPNext
-  by hand. A bill reference to an invoice this connector sent becomes a
-  reference to that invoice on the draft.
+- **A ledger or stock item ERPNext does not have** stops that voucher, named,
+  until the account, party or Item exists in ERPNext. So does a unit that is not
+  a UOM there, or one the item has no conversion for. An invoice for cash, with
+  no customer or supplier on it, and a line of negative quantity, which is a
+  return, are stopped the same way, to be entered in ERPNext by hand.
+- **Not supported**, to be entered in ERPNext by hand: a sales or purchase
+  voucher with no stock items, credit and debit notes, stock vouchers, and any
+  other voucher type.
+  The Sales and Purchase types are the ones named in Settings. A bill reference
+  on a payment or receipt to an invoice this connector sent becomes a reference
+  to that invoice on the draft.
 - **Changed or cancelled in Tally** after a voucher was approved or sent is
   flagged for somebody to settle in ERPNext.
 
@@ -435,7 +459,7 @@ record as already in Tally, the outcome nothing is ever sent for.
 A voucher **deleted** in Tally leaves no change to see and is not noticed here.
 Reading takes the roles that run an export; deciding takes the roles that change
 settings, and the draft is made with the approver's own permission on Journal
-Entry.
+Entry, Sales Invoice or Purchase Invoice.
 
 ---
 

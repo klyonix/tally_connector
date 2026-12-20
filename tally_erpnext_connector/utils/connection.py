@@ -538,7 +538,8 @@ class TallyConnector:
 		Tally filters on the counter itself, so a read after a quiet day is
 		the few vouchers that changed rather than the whole book. Each comes
 		with every ledger line in full, because the narrower fetch of a line's
-		bill references was measured losing them. Returns the answer's bytes
+		bill references was measured losing them, and every stock line, which
+		an invoice brought back needs. Returns the answer's bytes
 		for `tally.books.iter_vouchers` to read, or None when Tally did not
 		answer with a collection, which is never read as nothing having
 		changed.
@@ -558,7 +559,7 @@ class TallyConnector:
 <TDL><TDLMESSAGE>
 <COLLECTION NAME="KXChangedVouchers" ISMODIFY="No">
 <TYPE>Voucher</TYPE>
-<FETCH>Date,VoucherTypeName,VoucherNumber,Guid,MasterId,AlterId,RemoteId,Narration,PartyLedgerName,Reference,ReferenceDate,IsCancelled,IsOptional,IsInvoice,AllLedgerEntries.*</FETCH>
+<FETCH>Date,VoucherTypeName,VoucherNumber,Guid,MasterId,AlterId,RemoteId,Narration,PartyLedgerName,Reference,ReferenceDate,IsCancelled,IsOptional,IsInvoice,AllLedgerEntries.*,AllInventoryEntries.*</FETCH>
 <FILTERS>KXChangedSince</FILTERS>
 </COLLECTION>
 <SYSTEM TYPE="Formulae" NAME="KXChangedSince">$AlterID &gt; {int(since or 0)}</SYSTEM>
