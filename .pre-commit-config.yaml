@@ -8,7 +8,7 @@ repos:
     rev: v6.0.0
     hooks:
       - id: trailing-whitespace
-        files: "tally_connector.*"
+        files: "kx_tally.*"
         exclude: ".*json$|.*txt$|.*csv|.*md|.*svg"
       - id: check-merge-conflict
       - id: check-ast
@@ -38,11 +38,11 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                tally_connector/public/dist/.*|
+                kx_tally/public/dist/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                tally_connector/templates/includes/.*|
-                tally_connector/public/js/lib/.*
+                kx_tally/templates/includes/.*|
+                kx_tally/public/js/lib/.*
             )$
 
 
@@ -55,12 +55,12 @@ repos:
         # Ignore any files that might contain jinja / bundles
         exclude: |
             (?x)^(
-                tally_connector/public/dist/.*|
+                kx_tally/public/dist/.*|
                 cypress/.*|
                 .*node_modules.*|
                 .*boilerplate.*|
-                tally_connector/templates/includes/.*|
-                tally_connector/public/js/lib/.*
+                kx_tally/templates/includes/.*|
+                kx_tally/public/js/lib/.*
             )$
 
 ci:

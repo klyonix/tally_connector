@@ -219,7 +219,7 @@ async function run() {
 	checking.value = true
 	error.value = ''
 	try {
-		report.value = await api('tally_connector.api.export.preflight', {
+		report.value = await api('kx_tally.api.export.preflight', {
 			company: app.company,
 			from_date: app.fromDate,
 			to_date: app.toDate,
@@ -238,7 +238,7 @@ async function probeTally() {
 	probing.value = true
 	error.value = ''
 	try {
-		target.value = await api('tally_connector.api.export.check_target_company')
+		target.value = await api('kx_tally.api.export.check_target_company')
 	} catch (e) {
 		error.value = errorMessage(e)
 	} finally {

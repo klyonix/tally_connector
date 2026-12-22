@@ -127,7 +127,7 @@ async function load() {
 	if (!app.company) return
 	loading.value = true
 	try {
-		const data = await api('tally_connector.api.dashboard.areas', {
+		const data = await api('kx_tally.api.dashboard.areas', {
 			company: app.company,
 			from_date: app.fromDate,
 			to_date: app.toDate,
@@ -145,7 +145,7 @@ async function run(push: boolean) {
 	busy.value = push ? 'push' : 'xml'
 	error.value = ''
 	try {
-		const r = await api(`tally_connector.api.export.export_${area.value.key}`, {
+		const r = await api(`kx_tally.api.export.export_${area.value.key}`, {
 			company: app.company,
 			from_date: app.fromDate,
 			to_date: app.toDate,

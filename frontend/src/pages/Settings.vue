@@ -160,7 +160,7 @@ async function load() {
 	loading.value = true
 	error.value = ''
 	try {
-		data.value = await api('tally_connector.api.settings.get')
+		data.value = await api('kx_tally.api.settings.get')
 		values.value = { ...data.value.values }
 		original.value = { ...data.value.values }
 	} catch (e) {
@@ -181,7 +181,7 @@ async function save() {
 		for (const key of Object.keys(values.value)) {
 			if (values.value[key] !== original.value[key]) changed[key] = values.value[key]
 		}
-		data.value = await api('tally_connector.api.settings.save', { values: changed })
+		data.value = await api('kx_tally.api.settings.save', { values: changed })
 		values.value = { ...data.value.values }
 		original.value = { ...data.value.values }
 		toast.success('Settings saved.')

@@ -1,6 +1,6 @@
 {
-  "name": "tally_connector",
-  "version": "1.2.0",
+  "name": "kx_tally",
+  "version": "2.0.0",
   "description": "ERPNext to Tally Prime XML Export & Sync",
   "private": true,
   "scripts": {

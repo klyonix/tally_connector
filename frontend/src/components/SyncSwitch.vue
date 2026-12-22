@@ -54,7 +54,7 @@ async function toggle() {
 	busy.value = true
 	const next = !on.value
 	try {
-		const r = await api('tally_connector.api.settings.set_sync_enabled', {
+		const r = await api('kx_tally.api.settings.set_sync_enabled', {
 			enabled: next ? 1 : 0,
 		})
 		appStore.state.syncEnabled = !!r.sync_enabled

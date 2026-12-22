@@ -209,7 +209,7 @@ export const jobsStore = {
 
   async refresh() {
     try {
-      const rows: Job[] = await api('tally_connector.api.jobs.running')
+      const rows: Job[] = await api('kx_tally.api.jobs.running')
       const live = new Set(rows.map((r) => key(r)))
       rows.forEach(put)
       // Anything we thought was running that the server no longer lists has
@@ -225,7 +225,7 @@ export const jobsStore = {
 
   async refreshOne(name: string, kind: 'export' | 'import' = 'export') {
     try {
-      const row: Job = await api('tally_connector.api.jobs.status', { name, kind })
+      const row: Job = await api('kx_tally.api.jobs.status', { name, kind })
       return put(row)
     } catch (e) {
       state.error = errorMessage(e)
@@ -244,7 +244,7 @@ export const jobsStore = {
   /** Mark a stalled job cancelled on the server, so it stops being counted
    *  everywhere rather than only in this tab. */
   async cancel(job: Job) {
-    const row = await api<Job>('tally_connector.api.jobs.cancel', {
+    const row = await api<Job>('kx_tally.api.jobs.cancel', {
       name: job.name, kind: job.kind,
     })
     return put(row)

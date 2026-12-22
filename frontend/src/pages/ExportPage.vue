@@ -203,7 +203,7 @@ function args() {
 async function loadAreas() {
 	if (!app.company) return
 	try {
-		areas.value = await api('tally_connector.api.dashboard.areas', args())
+		areas.value = await api('kx_tally.api.dashboard.areas', args())
 	} catch (e) {
 		error.value = errorMessage(e)
 	}
@@ -213,7 +213,7 @@ async function validate() {
 	checking.value = true
 	error.value = ''
 	try {
-		report.value = await api('tally_connector.api.export.preflight', args())
+		report.value = await api('kx_tally.api.export.preflight', args())
 	} catch (e) {
 		error.value = errorMessage(e)
 	} finally {
@@ -225,7 +225,7 @@ async function runFull(push: boolean, format = 'Tally XML') {
 	busy.value = push ? 'all:push' : format === 'Excel' ? 'all:excel' : 'all:xml'
 	error.value = ''
 	try {
-		const r = await api('tally_connector.api.export.export_all', {
+		const r = await api('kx_tally.api.export.export_all', {
 			...args(),
 			push_to_tally_flag: push,
 			export_format: format,
@@ -267,7 +267,7 @@ async function run(row: any, push: boolean) {
 	busy.value = `${row.key}:${push ? 'push' : 'xml'}`
 	error.value = ''
 	try {
-		const r = await api(`tally_connector.api.export.export_${row.key}`, {
+		const r = await api(`kx_tally.api.export.export_${row.key}`, {
 			...args(),
 			push_to_tally_flag: push,
 		})

@@ -291,10 +291,10 @@ async function run() {
 	const args = { company: app.company, from_date: app.fromDate, to_date: app.toDate }
 	try {
 		await Promise.all([
-			load(balances, 'tally_connector.api.export.reconcile_balances', args),
-			load(missing, 'tally_connector.api.export.verify_in_tally', args),
-			load(withdrawn, 'tally_connector.api.export.stale_in_tally', { company: app.company }),
-			load(stock, 'tally_connector.api.export.reconcile_stock', {
+			load(balances, 'kx_tally.api.export.reconcile_balances', args),
+			load(missing, 'kx_tally.api.export.verify_in_tally', args),
+			load(withdrawn, 'kx_tally.api.export.stale_in_tally', { company: app.company }),
+			load(stock, 'kx_tally.api.export.reconcile_stock', {
 				company: app.company,
 				to_date: app.toDate,
 			}),

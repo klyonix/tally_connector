@@ -155,7 +155,7 @@ async function load() {
 	loading.value = true
 	error.value = ''
 	try {
-		rows.value = await api('tally_connector.api.jobs.history', {
+		rows.value = await api('kx_tally.api.jobs.history', {
 			kind: kind.value,
 			status_filter: statusFilter.value,
 			company: thisCompanyOnly.value ? app.company : null,

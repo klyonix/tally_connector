@@ -43,7 +43,7 @@ rules, the known limits and [answers to common questions](https://klyonix.com/ta
 
 ```bash
 bench get-app https://github.com/klyonix/tally_connector
-bench --site your-site.local install-app tally_connector
+bench --site your-site.local install-app kx_tally
 bench --site your-site.local migrate
 ```
 
@@ -58,6 +58,28 @@ Connector workspace in the Desk.
 to a background worker, so a worker must be running on the `long` queue. Without
 one the job sits at *Queued* and never starts - the dashboard will say so rather
 than pretend, but nothing will happen.
+
+### Moving from `tally_connector` (1.x)
+
+From 2.0 the app is called `kx_tally`, because the Frappe Cloud Marketplace needs
+a name no other app uses. The doctypes and the `/tally-connector` address are the
+same. **Back up the site and do not run `bench update` first:** pulling 2.0 into
+the old folder leaves the site naming an app that is no longer there.
+
+```bash
+git clone https://github.com/klyonix/tally_connector /tmp/kx_tally
+bench get-app /tmp/kx_tally
+git -C apps/kx_tally remote set-url upstream https://github.com/klyonix/tally_connector
+bench --site your-site.local install-app kx_tally   # once for each site
+bench remove-app tally_connector                    # when every site has moved
+bench restart
+```
+
+Installing `kx_tally` takes over the settings, sync records and logs that are
+already there. **Never run `uninstall-app tally_connector`:** it deletes them.
+
+Another publisher also has an app called `tally_connector`. The two cannot share
+a site, and the install stops if it finds that one.
 
 ---
 
@@ -643,17 +665,17 @@ The website lists [the limits that matter to someone choosing it](https://klyoni
 
 ```bash
 # the whole suite
-bench --site your-site.local run-tests --app tally_connector
+bench --site your-site.local run-tests --app kx_tally
 
 # the offline half needs no site at all
-python -m unittest tally_connector.tests.test_render \
-                   tally_connector.tests.test_validate \
-                   tally_connector.tests.test_reimport \
-                   tally_connector.tests.test_excel
+python -m unittest kx_tally.tests.test_render \
+                   kx_tally.tests.test_validate \
+                   kx_tally.tests.test_reimport \
+                   kx_tally.tests.test_excel
 
 # golden files: the rendered XML of 12 scenarios, byte for byte
-python -m tally_connector.tally.golden --check
-python -m tally_connector.tally.golden --write   # after a deliberate change
+python -m kx_tally.tally.golden --check
+python -m kx_tally.tally.golden --write   # after a deliberate change
 
 # the dashboard
 cd frontend && yarn && yarn dev     # or yarn build

@@ -80,17 +80,17 @@ To raise a conduct problem privately, use the contact in the
 
 ```bash
 bench get-app https://github.com/klyonix/tally_connector
-bench --site your-site.local install-app tally_connector
+bench --site your-site.local install-app kx_tally
 bench --site your-site.local set-config allow_tests true
 
-cd apps/tally_connector
+cd apps/kx_tally
 pre-commit install          # ruff, prettier and eslint on each commit
 ```
 
 Run the tests and the linters before you push:
 
 ```bash
-bench --site your-site.local run-tests --app tally_connector
+bench --site your-site.local run-tests --app kx_tally
 pre-commit run --all-files
 ```
 
