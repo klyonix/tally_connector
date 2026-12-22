@@ -14,6 +14,7 @@ the install stops instead.
 import json
 
 import frappe
+from frappe import _
 
 from kx_tally.patches.v1_0 import backfill_new_settings_defaults, backfill_sync_enabled
 from kx_tally.patches.v1_1 import merge_duplicate_sync_records
@@ -41,9 +42,11 @@ def before_install():
 	if not frappe.db.exists("DocType", OUR_DOCTYPE):
 		if frappe.db.exists("Module Def", MODULE):
 			frappe.throw(
-				f"This site already has a {MODULE} module from another app. "
-				"KlyONIX Tally Connector uses the same module and Tally Settings names, "
-				"so the two cannot share a site. Uninstall the other app first."
+				_(
+					"This site already has a {0} module from another app. "
+					"KlyONIX Tally Connector uses the same module and Tally Settings names, "
+					"so the two cannot share a site. Uninstall the other app first."
+				).format(MODULE)
 			)
 		return
 
