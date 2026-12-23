@@ -293,7 +293,9 @@ async function run() {
 		await Promise.all([
 			load(balances, 'tally_erpnext_connector.api.export.reconcile_balances', args),
 			load(missing, 'tally_erpnext_connector.api.export.verify_in_tally', args),
-			load(withdrawn, 'tally_erpnext_connector.api.export.stale_in_tally', { company: app.company }),
+			load(withdrawn, 'tally_erpnext_connector.api.export.stale_in_tally', {
+				company: app.company,
+			}),
 			load(stock, 'tally_erpnext_connector.api.export.reconcile_stock', {
 				company: app.company,
 				to_date: app.toDate,

@@ -282,7 +282,10 @@ async function startImport() {
 
 async function loadRecent() {
 	try {
-		recent.value = await api('tally_erpnext_connector.api.jobs.history', { kind: 'import', limit: 8 })
+		recent.value = await api('tally_erpnext_connector.api.jobs.history', {
+			kind: 'import',
+			limit: 8,
+		})
 	} catch (e) {
 		error.value = errorMessage(e)
 	}

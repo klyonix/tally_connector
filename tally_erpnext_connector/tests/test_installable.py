@@ -21,7 +21,7 @@ from frappe.tests import IntegrationTestCase
 
 
 def _app_root():
-	# tally_erpnext_connector/tally_erpnext_connector/tests -> the repository root
+	# <repository>/tally_erpnext_connector -> the repository root
 	return os.path.abspath(os.path.join(frappe.get_app_path("tally_erpnext_connector"), ".."))
 
 
@@ -46,7 +46,9 @@ class TestInstallable(IntegrationTestCase):
 		targets = {r["to_route"] for r in hooks.website_route_rules}
 		self.assertIn("tally_erpnext_connector", targets)
 		self.assertTrue(
-			os.path.exists(frappe.get_app_path("tally_erpnext_connector", "www", "tally_erpnext_connector.py")),
+			os.path.exists(
+				frappe.get_app_path("tally_erpnext_connector", "www", "tally_erpnext_connector.py")
+			),
 			"The dashboard page has no permission gate.",
 		)
 

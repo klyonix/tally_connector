@@ -315,7 +315,10 @@ class TestASendIsActuallyRecorded(IntegrationTestCase):
 				"push_to_tally",
 				return_value={"success": True, "created": 1, "altered": 0, "unknown": False, "errors": []},
 			),
-			patch("tally_erpnext_connector.utils.sync_ledger.record_sent", side_effect=RuntimeError("ledger down")),
+			patch(
+				"tally_erpnext_connector.utils.sync_ledger.record_sent",
+				side_effect=RuntimeError("ledger down"),
+			),
 		):
 			out = connection.push_vouchers(
 				"Tally Co", [self._voucher("SINV-REC-4")], batch=50, erpnext_company=self.real_company

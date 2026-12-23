@@ -94,7 +94,9 @@ class TestTheExporterAsksTheDestination(IntegrationTestCase):
 		one of its own."""
 		with (
 			patch.object(exporter, "_settings", return_value=frappe._dict({"sync_enabled": 1})),
-			patch("tally_erpnext_connector.utils.connection.TallyConnector.snapshot", return_value=_snapshot()),
+			patch(
+				"tally_erpnext_connector.utils.connection.TallyConnector.snapshot", return_value=_snapshot()
+			),
 		):
 			resolution = exporter.destination_resolution(_masters(), ask=True)
 		self.assertIsNotNone(resolution)
@@ -164,7 +166,9 @@ class TestTheExporterAsksTheSyncLedger(IntegrationTestCase):
 	def test_a_sync_ledger_that_cannot_be_read_sends_everything(self):
 		"""Failing closed here would stop exports working at all, which is a
 		worse failure than the one it guards against."""
-		with patch("tally_erpnext_connector.utils.sync_ledger.unsent", side_effect=RuntimeError("table missing")):
+		with patch(
+			"tally_erpnext_connector.utils.sync_ledger.unsent", side_effect=RuntimeError("table missing")
+		):
 			to_send, skipped = exporter.unsent_vouchers([_voucher("SINV-W-1")], self.company, self.tally)
 		self.assertEqual(len(to_send), 1)
 		self.assertEqual(skipped, [])

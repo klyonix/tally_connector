@@ -16,7 +16,12 @@ from tally_erpnext_connector.tally.extract.naming import (
 	cash_and_bank,
 	voucher_kind_for,
 )
-from tally_erpnext_connector.tally.extract.source import _children_by_parent, _date_filter, _settings, _strip_company
+from tally_erpnext_connector.tally.extract.source import (
+	_children_by_parent,
+	_date_filter,
+	_settings,
+	_strip_company,
+)
 from tally_erpnext_connector.tally.model import (
 	LedgerLine,
 	Voucher,

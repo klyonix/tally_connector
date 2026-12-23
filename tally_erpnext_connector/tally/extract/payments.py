@@ -9,7 +9,12 @@ from frappe.utils import cstr, flt
 
 from tally_erpnext_connector.tally.extract.invoices import BILLABLE, _bill_refs, _rounding_line
 from tally_erpnext_connector.tally.extract.naming import _party_name, _round_off_ledger, bill_reference_name
-from tally_erpnext_connector.tally.extract.source import _children_by_parent, _date_filter, _settings, _strip_company
+from tally_erpnext_connector.tally.extract.source import (
+	_children_by_parent,
+	_date_filter,
+	_settings,
+	_strip_company,
+)
 from tally_erpnext_connector.tally.model import (
 	LedgerLine,
 	Voucher,

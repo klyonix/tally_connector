@@ -511,7 +511,9 @@ function masterTone(s: string) {
 
 async function loadMasters() {
 	try {
-		const r = await api('tally_erpnext_connector.api.inbox.masters', { status: masterStatus.value })
+		const r = await api('tally_erpnext_connector.api.inbox.masters', {
+			status: masterStatus.value,
+		})
 		masters.value = r.rows
 		masterCounts.value = r.counts
 	} catch (e) {
@@ -674,7 +676,8 @@ async function approve(name: string) {
 		await load()
 	} catch (e) {
 		error.value = errorMessage(e)
-		if (detail.value) detail.value = await api('tally_erpnext_connector.api.inbox.detail', { name })
+		if (detail.value)
+			detail.value = await api('tally_erpnext_connector.api.inbox.detail', { name })
 	} finally {
 		deciding.value = false
 	}
