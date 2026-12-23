@@ -43,7 +43,7 @@ rules, the known limits and [answers to common questions](https://klyonix.com/ta
 
 ```bash
 bench get-app https://github.com/klyonix/tally_connector
-bench --site your-site.local install-app tally_connector
+bench --site your-site.local install-app tally_erpnext_connector
 bench --site your-site.local migrate
 ```
 
@@ -53,6 +53,29 @@ it they are exported unclassified and the validator says so.
 
 Then open **`/tally-connector`**, or press **Open Tally Connector** on the Tally
 Connector workspace in the Desk.
+
+### Upgrading from 1.2 or earlier
+
+Until 1.2 the app was installed as `tally_connector`. It is now
+`tally_erpnext_connector`, a name of its own on the Frappe Cloud Marketplace;
+the repository, the page at `/tally-connector` and everything on the site keep
+their names. Your settings, sync records and review list are kept, because the
+DocTypes and their module do not change.
+
+```bash
+# take the old app off each site that has it; its data stays
+bench --site your-site.local remove-from-installed-apps tally_connector
+# take the old folder off the bench
+bench remove-app tally_connector
+# get the app again; bench names its folder tally_erpnext_connector
+bench get-app https://github.com/klyonix/tally_connector
+bench --site your-site.local install-app tally_erpnext_connector
+bench --site your-site.local migrate
+```
+
+Installing moves the module's record and the site's list of apps to the new
+name itself. Back the site up first, as with any upgrade, and try it on a copy
+before a site people use.
 
 **One thing to get right on a server:** exports above 2,000 vouchers are handed
 to a background worker, so a worker must be running on the `long` queue. Without
@@ -643,17 +666,17 @@ The website lists [the limits that matter to someone choosing it](https://klyoni
 
 ```bash
 # the whole suite
-bench --site your-site.local run-tests --app tally_connector
+bench --site your-site.local run-tests --app tally_erpnext_connector
 
 # the offline half needs no site at all
-python -m unittest tally_connector.tests.test_render \
-                   tally_connector.tests.test_validate \
-                   tally_connector.tests.test_reimport \
-                   tally_connector.tests.test_excel
+python -m unittest tally_erpnext_connector.tests.test_render \
+                   tally_erpnext_connector.tests.test_validate \
+                   tally_erpnext_connector.tests.test_reimport \
+                   tally_erpnext_connector.tests.test_excel
 
 # golden files: the rendered XML of 12 scenarios, byte for byte
-python -m tally_connector.tally.golden --check
-python -m tally_connector.tally.golden --write   # after a deliberate change
+python -m tally_erpnext_connector.tally.golden --check
+python -m tally_erpnext_connector.tally.golden --write   # after a deliberate change
 
 # the dashboard
 cd frontend && yarn && yarn dev     # or yarn build

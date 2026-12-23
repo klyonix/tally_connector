@@ -511,7 +511,9 @@ function masterTone(s: string) {
 
 async function loadMasters() {
 	try {
-		const r = await api('tally_connector.api.inbox.masters', { status: masterStatus.value })
+		const r = await api('tally_erpnext_connector.api.inbox.masters', {
+			status: masterStatus.value,
+		})
 		masters.value = r.rows
 		masterCounts.value = r.counts
 	} catch (e) {
@@ -533,7 +535,7 @@ function chooseMaster(s: string) {
 async function approveMaster(m: any) {
 	deciding.value = true
 	try {
-		const r = await api('tally_connector.api.inbox.approve_master', { name: m.name })
+		const r = await api('tally_erpnext_connector.api.inbox.approve_master', { name: m.name })
 		toast.success(`${r.doctype} ${r.name} made. Waiting vouchers were checked again.`)
 		await Promise.all([loadMasters(), load()])
 	} catch (e) {
@@ -546,7 +548,7 @@ async function approveMaster(m: any) {
 async function recheck() {
 	rechecking.value = true
 	try {
-		const r = await api('tally_connector.api.inbox.recheck')
+		const r = await api('tally_erpnext_connector.api.inbox.recheck')
 		toast.info(
 			r.ready
 				? `${formatNumber(r.ready)} vouchers are ready now.`
@@ -598,7 +600,7 @@ function drcr(value: string) {
 
 async function load() {
 	try {
-		const r = await api('tally_connector.api.inbox.rows', { status: status.value })
+		const r = await api('tally_erpnext_connector.api.inbox.rows', { status: status.value })
 		rows.value = r.rows
 		counts.value = r.counts
 		canDecide.value = r.can_decide
@@ -624,7 +626,7 @@ async function toggle(row: any) {
 	open.value = row.name
 	detail.value = null
 	try {
-		detail.value = await api('tally_connector.api.inbox.detail', { name: row.name })
+		detail.value = await api('tally_erpnext_connector.api.inbox.detail', { name: row.name })
 	} catch (e) {
 		error.value = errorMessage(e)
 	}
@@ -635,7 +637,7 @@ async function readTally() {
 	reading.value = true
 	try {
 		const changedDate = fromDate.value && fromDate.value !== savedFrom.value
-		const r = await api('tally_connector.api.inbox.read', {
+		const r = await api('tally_erpnext_connector.api.inbox.read', {
 			from_date: changedDate ? fromDate.value : null,
 		})
 		if (!r.success) {
@@ -668,13 +670,14 @@ async function readTally() {
 async function approve(name: string) {
 	deciding.value = true
 	try {
-		const r = await api('tally_connector.api.inbox.approve', { name })
+		const r = await api('tally_erpnext_connector.api.inbox.approve', { name })
 		toast.success(`Draft ${r.name} made. Open it to check and submit.`)
 		open.value = ''
 		await load()
 	} catch (e) {
 		error.value = errorMessage(e)
-		if (detail.value) detail.value = await api('tally_connector.api.inbox.detail', { name })
+		if (detail.value)
+			detail.value = await api('tally_erpnext_connector.api.inbox.detail', { name })
 	} finally {
 		deciding.value = false
 	}
@@ -683,7 +686,7 @@ async function approve(name: string) {
 async function reject() {
 	try {
 		if (rejectingMaster.value) {
-			await api('tally_connector.api.inbox.reject_master', {
+			await api('tally_erpnext_connector.api.inbox.reject_master', {
 				name: rejectingMaster.value,
 				reason: reason.value,
 			})
@@ -692,7 +695,7 @@ async function reject() {
 			await loadMasters()
 			return
 		}
-		await api('tally_connector.api.inbox.reject', {
+		await api('tally_erpnext_connector.api.inbox.reject', {
 			name: rejecting.value,
 			reason: reason.value,
 		})

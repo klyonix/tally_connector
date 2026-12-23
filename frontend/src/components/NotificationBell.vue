@@ -109,7 +109,9 @@ function seen(): string {
 
 async function load() {
 	try {
-		const r = await api('tally_connector.api.jobs.notifications', { since: seen() || null })
+		const r = await api('tally_erpnext_connector.api.jobs.notifications', {
+			since: seen() || null,
+		})
 		items.value = r.items || []
 		unread.value = r.unread || 0
 	} catch (e) {

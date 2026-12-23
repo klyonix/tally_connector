@@ -11,8 +11,8 @@ node_modules
 # then has a template to render. Without that root package.json a fresh clone
 # has the route rule and no page to render, which is a 404 on the dashboard.
 # `tests/test_installable.py` holds the manifest so the two cannot come apart.
-tally_connector/public/frontend/
-tally_connector/www/tally_connector.html
+tally_erpnext_connector/public/frontend/
+tally_erpnext_connector/www/tally_erpnext_connector.html
 frontend/auto-imports.d.ts
 
 # The root package.json declares no dependencies of its own - it exists so that
@@ -29,4 +29,4 @@ frontend/auto-imports.d.ts
 # gone. Remembering is not the fix; the pattern is.
 #
 # Anything worth keeping becomes a test, which is where it can fail on its own.
-tally_connector/_*.py
+tally_erpnext_connector/_*.py

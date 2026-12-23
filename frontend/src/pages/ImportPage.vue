@@ -247,7 +247,7 @@ async function validateFile() {
 	try {
 		const url = await upload()
 		if (!url) return
-		checked.value = await api('tally_connector.api.import_data.validate_file', {
+		checked.value = await api('tally_erpnext_connector.api.import_data.validate_file', {
 			file_url: url,
 		})
 	} catch (e) {
@@ -262,7 +262,7 @@ async function startImport() {
 	starting.value = true
 	try {
 		const url = await upload()
-		const r = await api('tally_connector.api.import_data.start_import', {
+		const r = await api('tally_erpnext_connector.api.import_data.start_import', {
 			file_url: url,
 			company: app.company,
 		})
@@ -282,7 +282,10 @@ async function startImport() {
 
 async function loadRecent() {
 	try {
-		recent.value = await api('tally_connector.api.jobs.history', { kind: 'import', limit: 8 })
+		recent.value = await api('tally_erpnext_connector.api.jobs.history', {
+			kind: 'import',
+			limit: 8,
+		})
 	} catch (e) {
 		error.value = errorMessage(e)
 	}

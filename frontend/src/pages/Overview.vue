@@ -297,7 +297,9 @@ async function load() {
 	loading.value = true
 	error.value = ''
 	try {
-		data.value = await api('tally_connector.api.dashboard.overview', { company: app.company })
+		data.value = await api('tally_erpnext_connector.api.dashboard.overview', {
+			company: app.company,
+		})
 	} catch (e) {
 		error.value = errorMessage(e)
 	} finally {

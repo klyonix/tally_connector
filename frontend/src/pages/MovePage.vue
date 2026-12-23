@@ -500,7 +500,7 @@ async function runPreview() {
 	try {
 		await upload(masters)
 		await upload(dayBook)
-		const r = await api('tally_connector.api.move.preview', {
+		const r = await api('tally_erpnext_connector.api.move.preview', {
 			masters_url: masters.url,
 			vouchers_url: dayBook.url || null,
 			company: app.company,
@@ -522,7 +522,7 @@ async function start() {
 	starting.value = true
 	result.value = null
 	try {
-		const r = await api('tally_connector.api.move.start', {
+		const r = await api('tally_erpnext_connector.api.move.start', {
 			masters_url: masters.url,
 			vouchers_url: dayBook.url || null,
 			company: app.company,
@@ -546,7 +546,7 @@ watch(
 	async (running, was) => {
 		if (running === false && was !== false && jobName.value) {
 			try {
-				const row = await api('tally_connector.api.jobs.detail', {
+				const row = await api('tally_erpnext_connector.api.jobs.detail', {
 					name: jobName.value,
 					kind: 'import',
 				})

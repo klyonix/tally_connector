@@ -1,5 +1,5 @@
 {
-  "name": "tally_connector",
+  "name": "tally_erpnext_connector",
   "version": "1.2.0",
   "description": "ERPNext to Tally Prime XML Export & Sync",
   "private": true,

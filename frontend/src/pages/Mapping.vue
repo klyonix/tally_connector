@@ -137,7 +137,7 @@ const tables = computed(() => {
 
 onMounted(async () => {
 	try {
-		data.value = await api('tally_connector.api.settings.get')
+		data.value = await api('tally_erpnext_connector.api.settings.get')
 	} catch (e) {
 		error.value = errorMessage(e)
 	}

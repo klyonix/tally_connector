@@ -40,7 +40,7 @@ export const appStore = {
   async load() {
     if (state.loaded) return
     try {
-      const data = await api('tally_connector.api.dashboard.companies_with_defaults')
+      const data = await api('tally_erpnext_connector.api.dashboard.companies_with_defaults')
       state.companies = data.companies || []
       state.user = data.user || state.user
       state.syncEnabled = data.sync_enabled !== false
@@ -72,7 +72,7 @@ export const appStore = {
   async testConnection() {
     state.connection = { state: 'testing', message: '', at: '' }
     try {
-      const r = await api('tally_connector.api.export.test_tally_connection')
+      const r = await api('tally_erpnext_connector.api.export.test_tally_connection')
       state.connection = {
         state: r.success ? 'ok' : 'down',
         message: r.success ? 'Tally answered' : r.response || 'Tally did not answer',
