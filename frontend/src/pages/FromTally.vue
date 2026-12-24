@@ -503,7 +503,7 @@ const views = [
 
 function masterTone(s: string) {
 	return (
-		({ Waiting: 'orange', Approved: 'green', Rejected: 'gray', 'In ERPNext': 'blue' } as any)[
+		({ Waiting: 'amber', Approved: 'green', Rejected: 'gray', 'In ERPNext': 'blue' } as any)[
 			s
 		] || 'gray'
 	)
@@ -565,7 +565,7 @@ async function recheck() {
 function tone(s: string) {
 	return (
 		{
-			Waiting: 'orange',
+			Waiting: 'amber',
 			Approved: 'green',
 			Rejected: 'gray',
 			'Not supported': 'gray',

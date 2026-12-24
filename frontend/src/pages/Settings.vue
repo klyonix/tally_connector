@@ -149,7 +149,7 @@ function controlType(name: string) {
 
 function selectOptions(name: string) {
 	const options = data.value.fields[name].options
-	return options ? options.map((o: string) => ({ label: o || '—', value: o })) : undefined
+	return options ? options.map((o: string) => ({ label: o || '-', value: o })) : undefined
 }
 
 function set(name: string, value: any) {

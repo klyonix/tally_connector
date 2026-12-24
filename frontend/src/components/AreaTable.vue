@@ -47,7 +47,7 @@
 								>(full export)</span
 							>
 						</template>
-						<span v-else class="text-ink-gray-4">—</span>
+						<span v-else class="text-ink-gray-4">-</span>
 					</td>
 					<td class="whitespace-nowrap px-3 py-2 text-right">
 						<div class="flex justify-end gap-1.5">

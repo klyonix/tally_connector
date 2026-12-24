@@ -65,13 +65,13 @@
 							<span class="font-mono text-p-xs text-ink-gray-5">{{ row.name }}</span>
 						</td>
 						<td class="max-w-[12rem] truncate px-3 py-2 text-ink-gray-7">
-							{{ row.company || '—' }}
+							{{ row.company || '-' }}
 						</td>
 						<td class="whitespace-nowrap px-3 py-2 text-ink-gray-6">
 							<template v-if="row.from_date"
 								>{{ row.from_date }} → {{ row.to_date }}</template
 							>
-							<span v-else class="text-ink-gray-4">—</span>
+							<span v-else class="text-ink-gray-4">-</span>
 						</td>
 						<td class="px-3 py-2"><StatusBadge :status="row.status" /></td>
 						<td class="kx-nums px-3 py-2 text-right text-ink-gray-8">

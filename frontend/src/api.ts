@@ -32,13 +32,13 @@ export function downloadUrl(url: string) {
 }
 
 export function formatNumber(n: number | null | undefined): string {
-  if (n === null || n === undefined) return '—'
+  if (n === null || n === undefined) return '-'
   return n.toLocaleString()
 }
 
 /** A duration in seconds, said the way somebody would say it. */
 export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return '—'
+  if (seconds === null || seconds === undefined) return '-'
   if (seconds < 60) return `${Math.round(seconds)}s`
   const m = Math.floor(seconds / 60)
   const s = Math.round(seconds % 60)
@@ -48,7 +48,7 @@ export function formatDuration(seconds: number | null | undefined): string {
 
 /** A timestamp, short. Dates in this app are always the site's own timezone. */
 export function formatWhen(value: string | null | undefined): string {
-  if (!value) return '—'
+  if (!value) return '-'
   const d = new Date(value.replace(' ', 'T'))
   if (Number.isNaN(d.getTime())) return value
   const today = new Date()

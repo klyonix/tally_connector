@@ -46,8 +46,8 @@
 					</span>
 				</div>
 				<p class="mt-1 text-p-xs text-ink-gray-6">
-					<span class="font-medium text-ink-gray-7">{{ group.example.subject }}</span>
-					— {{ group.example.detail }}
+					<span class="font-medium text-ink-gray-7">{{ group.example.subject }}:</span>
+					{{ group.example.detail }}
 				</p>
 				<p v-if="group.example.tally_says" class="mt-0.5 text-p-xs text-ink-gray-5">
 					Tally says: {{ group.example.tally_says }}
@@ -95,7 +95,7 @@
 									>{{ group.example.subject }}</a
 								>
 								<span v-else class="font-medium">{{ group.example.subject }}</span>
-								<span class="text-ink-gray-6"> — {{ group.example.detail }}</span>
+								<span class="text-ink-gray-6">: {{ group.example.detail }}</span>
 							</p>
 							<p
 								v-if="group.example.tally_says"
@@ -133,7 +133,7 @@ const props = defineProps<{
  */
 const SEVERITY: Record<string, { label: string; theme: string; rank: number }> = {
 	aborts: { label: 'Stops the import', theme: 'red', rank: 0 },
-	rejects: { label: 'Line refused', theme: 'orange', rank: 1 },
+	rejects: { label: 'Line refused', theme: 'amber', rank: 1 },
 	wrong: { label: 'Books wrong', theme: 'amber', rank: 2 },
 }
 
