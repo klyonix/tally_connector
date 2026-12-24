@@ -196,7 +196,7 @@ const tiles = computed(() => {
 		{
 			label: 'Lines refused',
 			value: formatNumber(counts.rejects ?? countBy('rejects')),
-			tone: counts.rejects ?? countBy('rejects') ? 'text-ink-orange-3' : 'text-ink-gray-7',
+			tone: counts.rejects ?? countBy('rejects') ? 'text-ink-amber-6' : 'text-ink-gray-7',
 		},
 		{
 			label: 'Books wrong',

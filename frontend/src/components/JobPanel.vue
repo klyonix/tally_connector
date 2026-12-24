@@ -8,7 +8,7 @@
 							{{ job.kind === 'export' ? 'Export' : 'Import' }} · {{ job.name }}
 						</Dialog.Title>
 						<p class="mt-0.5 text-p-sm text-ink-gray-6">
-							{{ job.company || '—' }}
+							{{ job.company || '-' }}
 							<template v-if="job.from_date">
 								· {{ job.from_date }} to {{ job.to_date }}</template
 							>

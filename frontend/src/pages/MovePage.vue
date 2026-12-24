@@ -164,7 +164,7 @@
 									row.severity === 'blocking'
 										? 'red'
 										: row.severity === 'warning'
-										? 'orange'
+										? 'amber'
 										: 'gray'
 								"
 								variant="subtle"

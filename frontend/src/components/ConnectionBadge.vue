@@ -49,7 +49,7 @@ const dot = computed(
 
 const title = computed(() =>
 	conn.value.message
-		? `${label.value} — ${conn.value.message}`
+		? `${label.value}: ${conn.value.message}`
 		: `${label.value}. Click to test the connection to Tally.`
 )
 

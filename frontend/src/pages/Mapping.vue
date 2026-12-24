@@ -117,7 +117,7 @@ const tables = computed(() => {
 			field,
 			label: data.value.fields[field]?.label || field,
 			value: data.value.values[field],
-			fallback: fallbacks[field] || '—',
+			fallback: fallbacks[field] || '-',
 		}))
 	return [
 		{

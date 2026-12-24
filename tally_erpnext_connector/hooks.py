@@ -16,10 +16,7 @@ before_tests = "tally_erpnext_connector.tests.site.before_tests"
 add_to_apps_screen = [
 	{
 		"name": "tally_erpnext_connector",
-		# No `logo` key: the tile falls back to a default. The original pointed
-		# at /assets/.../images/tally-logo.png, which has never existed in this
-		# tree - a dead asset path is worse than no icon. Add one under
-		# tally_erpnext_connector/public/images/ and put the key back.
+		"logo": "/assets/tally_erpnext_connector/images/logo.svg",
 		"title": "Tally ERPNext Connector",
 		"route": "/tally-erpnext-connector",
 		"has_permission": "tally_erpnext_connector.api.sync.has_app_permission",

@@ -3,6 +3,7 @@
 		<div class="flex h-screen w-screen overflow-hidden bg-surface-base text-ink-gray-8">
 			<Sidebar v-model:collapsed="collapsed">
 				<SidebarHeader
+					:logo="sidebarHeader.logo"
 					:title="sidebarHeader.title"
 					:subtitle="sidebarHeader.subtitle"
 					:menu-items="sidebarHeader.menuItems"
@@ -189,6 +190,7 @@ const userName = computed(() => app.user.full_name || app.user.name || 'Account'
  * a long company name and then collided with the avatar.
  */
 const sidebarHeader = computed(() => ({
+	logo: '/assets/tally_erpnext_connector/images/logo.svg',
 	title: 'Tally ERPNext Connector',
 	subtitle: app.company || 'KlyONIX Tech',
 	menuItems: [

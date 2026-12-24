@@ -125,3 +125,13 @@ class TestInstallable(IntegrationTestCase):
 		self.assertTrue(os.path.exists(path))
 		head = open(path).readline()
 		self.assertTrue(head.startswith("#"), "yarn.lock does not start with its header comment.")
+
+	def test_the_apps_screen_logo_exists(self):
+		"""A dead asset path shows a broken image on the apps screen."""
+		from tally_erpnext_connector import hooks
+
+		prefix = "/assets/tally_erpnext_connector/"
+		for app in hooks.add_to_apps_screen:
+			self.assertTrue(app["logo"].startswith(prefix))
+			path = app["logo"].removeprefix(prefix)
+			self.assertTrue(os.path.exists(frappe.get_app_path("tally_erpnext_connector", "public", path)))

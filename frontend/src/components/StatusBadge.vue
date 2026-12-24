@@ -17,7 +17,7 @@ import { Badge } from 'frappe-ui'
 const TONES: Record<string, string> = {
 	Success: 'green',
 	Completed: 'green',
-	Partial: 'orange',
+	Partial: 'amber',
 	Failed: 'red',
 	Cancelled: 'gray',
 	Running: 'blue',

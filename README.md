@@ -228,6 +228,8 @@ success and letting you discover it in Tally's event log an hour later.
 
 ## Check it after Tally has it
 
+![Reconcile with Tally](docs/screenshots/reconcile.png)
+
 **Reconcile with Tally** reads what Tally holds for the period and holds it
 against what ERPNext sends. It writes nothing on either side, and Tally has to
 be open with the company loaded.
@@ -380,6 +382,8 @@ order it made them, so taking it out again is a list rather than a search.
 ---
 
 ## Vouchers keyed in Tally
+
+![From Tally](docs/screenshots/from-tally.png)
 
 ERPNext is the book of record and Tally receives it, but somebody still keys
 vouchers straight into Tally: a receipt taken at the counter, a journal the
